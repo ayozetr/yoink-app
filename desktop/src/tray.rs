@@ -15,44 +15,68 @@ pub enum TrayMsg {
     Quit,
 }
 
+/// Name of the GTK/tray thread, used to scope the panic hook below to it alone.
+#[cfg(target_os = "linux")]
+const TRAY_THREAD: &str = "yoink-tray";
+
 #[cfg(target_os = "linux")]
 pub fn spawn(tx: std::sync::mpsc::Sender<TrayMsg>, show_label: String, quit_label: String) {
-    std::thread::spawn(move || {
-        if gtk::init().is_err() {
-            return;
-        }
-        use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-        use tray_icon::TrayIconBuilder;
-
-        let menu = Menu::new();
-        let show = MenuItem::new(&show_label, true, None);
-        let quit = MenuItem::new(&quit_label, true, None);
-        let _ = menu.append(&show);
-        let _ = menu.append(&quit);
-
-        let Ok(_tray) = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_tooltip("Yoink")
-            .with_icon(icon())
-            .build()
-        else {
-            return;
-        };
-
-        let (show_id, quit_id) = (show.id().clone(), quit.id().clone());
-        glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
-            while let Ok(ev) = MenuEvent::receiver().try_recv() {
-                if ev.id == show_id {
-                    let _ = tx.send(TrayMsg::Show);
-                } else if ev.id == quit_id {
-                    let _ = tx.send(TrayMsg::Quit);
-                }
+    // Building the tray touches libayatana-appindicator through a C-binding crate
+    // whose lazy `dlopen` *panics* (instead of returning an error) when the host
+    // can't load appindicator/libdbusmenu — e.g. a glib mismatch between the libs
+    // bundled in the AppImage and a bleeding-edge host's `libdbusmenu-glib`. That
+    // escapes the `Result` guards below, so install a panic hook (once) that
+    // swallows panics coming *only* from the named tray thread: the app runs fine
+    // without a tray, and other threads' panics still surface normally.
+    static TRAY_HOOK: std::sync::Once = std::sync::Once::new();
+    TRAY_HOOK.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if std::thread::current().name() == Some(TRAY_THREAD) {
+                return;
             }
-            glib::ControlFlow::Continue
-        });
-
-        gtk::main();
+            prev(info);
+        }));
     });
+
+    let _ = std::thread::Builder::new()
+        .name(TRAY_THREAD.into())
+        .spawn(move || {
+            if gtk::init().is_err() {
+                return;
+            }
+            use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+            use tray_icon::TrayIconBuilder;
+
+            let menu = Menu::new();
+            let show = MenuItem::new(&show_label, true, None);
+            let quit = MenuItem::new(&quit_label, true, None);
+            let _ = menu.append(&show);
+            let _ = menu.append(&quit);
+
+            let Ok(_tray) = TrayIconBuilder::new()
+                .with_menu(Box::new(menu))
+                .with_tooltip("Yoink")
+                .with_icon(icon())
+                .build()
+            else {
+                return;
+            };
+
+            let (show_id, quit_id) = (show.id().clone(), quit.id().clone());
+            glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+                while let Ok(ev) = MenuEvent::receiver().try_recv() {
+                    if ev.id == show_id {
+                        let _ = tx.send(TrayMsg::Show);
+                    } else if ev.id == quit_id {
+                        let _ = tx.send(TrayMsg::Quit);
+                    }
+                }
+                glib::ControlFlow::Continue
+            });
+
+            gtk::main();
+        });
 }
 
 #[cfg(target_os = "linux")]
