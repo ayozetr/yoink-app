@@ -943,12 +943,24 @@ pub enum DlEvent {
 /// Origins a browser is allowed to use against the local API — the dev Vite
 /// server and the Tauri webview. Shared by the REST CORS layer and the WebSocket
 /// Origin check below (browsers don't apply CORS to WebSockets).
-const ALLOWED_ORIGINS: [&str; 4] = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "tauri://localhost",
-    "http://tauri.localhost",
-];
+/// The dev Vite origins (`:5173`) are only needed for the old web UI during
+/// development; in a shipped build they'd let any page a user happens to serve on
+/// that very common port drive the local API, so they're compiled out of release.
+fn allowed_origins() -> &'static [&'static str] {
+    #[cfg(debug_assertions)]
+    {
+        &[
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "tauri://localhost",
+            "http://tauri.localhost",
+        ]
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        &["tauri://localhost", "http://tauri.localhost"]
+    }
+}
 
 /// yt-dlp input URLs always arrive from paste, search or the deep link and must
 /// be http(s); anything else (a `file://`, or a leading `-` meant as a flag) is
@@ -965,7 +977,7 @@ async fn ws_download(ws: WebSocketUpgrade, headers: HeaderMap) -> Response {
     // sends no Origin header; a browser always does — so reject any Origin that
     // isn't one of the allowed dev origins.
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        if !ALLOWED_ORIGINS.contains(&origin) {
+        if !allowed_origins().contains(&origin) {
             return StatusCode::FORBIDDEN.into_response();
         }
     }
@@ -1535,7 +1547,13 @@ fn load_settings() -> AppSettings {
 fn save_settings(s: &AppSettings) -> Result<(), String> {
     let _ = std::fs::create_dir_all(data_dir());
     let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(settings_path(), json).map_err(|e| e.to_string())
+    // Write to a temp file then rename over the target, so a crash/power-loss
+    // mid-write can't leave a truncated settings.json that resets every setting
+    // (including download_dir) to defaults on next launch.
+    let path = settings_path();
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
 async fn get_settings() -> Json<AppSettings> {
@@ -1716,9 +1734,18 @@ fn log_file() -> std::path::PathBuf {
 
 /// Append one timestamped line to the app log (best-effort).
 fn log_line(msg: &str) {
+    const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
     let path = log_file();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
+    }
+    // Rotate once past the cap (keeping one previous generation) so the log can't
+    // grow without bound — and so get_logs' read-into-memory stays small.
+    if std::fs::metadata(&path)
+        .map(|m| m.len() > MAX_LOG_BYTES)
+        .unwrap_or(false)
+    {
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
     }
     let line = format!("{} {msg}\n", chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"));
     use std::io::Write;
@@ -2418,24 +2445,64 @@ struct ThumbQuery {
 /// bytes back over local http. Restricted to http(s) image responses so it can't
 /// be abused as a generic proxy.
 async fn thumb_proxy(Query(q): Query<ThumbQuery>) -> Response {
-    let Ok(url) = reqwest::Url::parse(&q.url) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    const MAX_BYTES: usize = 25 * 1024 * 1024; // a cover/thumbnail is never this big
+    const MAX_HOPS: usize = 5;
+
+    // Redirects are followed manually (Policy::none()) so the SSRF guard runs on
+    // every hop: reqwest's default policy would follow a redirect from a public
+    // host to an internal target (169.254.169.254, 127.0.0.1, a LAN IP) without
+    // re-checking. Also bound the request so a slow/hung upstream can't pin the task.
+    let client = match reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
     };
-    if !matches!(url.scheme(), "http" | "https") {
-        return StatusCode::BAD_REQUEST.into_response();
+
+    let mut current = q.url.clone();
+    let mut resp = None;
+    for _ in 0..MAX_HOPS {
+        let Ok(url) = reqwest::Url::parse(&current) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        if !matches!(url.scheme(), "http" | "https") {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        if crate::po_token::host_is_blocked(url.host_str()).await {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        let r = match client
+            .get(url.clone())
+            .header(header::USER_AGENT, "Mozilla/5.0")
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
+        };
+        if r.status().is_redirection() {
+            let Some(loc) = r
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+            else {
+                return StatusCode::BAD_GATEWAY.into_response();
+            };
+            // Resolve a relative redirect against the current URL, then re-validate.
+            current = match url.join(loc) {
+                Ok(u) => u.to_string(),
+                Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
+            };
+            continue;
+        }
+        resp = Some(r);
+        break;
     }
-    // SSRF guard: refuse private/loopback/link-local targets (same check as the
-    // PO-token proxy), so a crafted thumbnail URL can't probe internal services.
-    if crate::po_token::host_is_blocked(url.host_str()).await {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let res = reqwest::Client::new()
-        .get(&q.url)
-        .header(header::USER_AGENT, "Mozilla/5.0")
-        .send()
-        .await;
-    let Ok(r) = res else {
-        return StatusCode::BAD_GATEWAY.into_response();
+    let Some(mut r) = resp else {
+        return StatusCode::BAD_GATEWAY.into_response(); // too many redirects
     };
     if !r.status().is_success() {
         return StatusCode::BAD_GATEWAY.into_response();
@@ -2453,10 +2520,22 @@ async fn thumb_proxy(Query(q): Query<ThumbQuery>) -> Response {
     } else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    match r.bytes().await {
-        Ok(b) => ([(header::CONTENT_TYPE, ct)], b).into_response(),
-        Err(_) => StatusCode::BAD_GATEWAY.into_response(),
+    // Stream with a hard size cap so an endless/huge upstream body can't exhaust
+    // memory (a chunked response can lie about Content-Length).
+    let mut body = Vec::new();
+    loop {
+        match r.chunk().await {
+            Ok(Some(chunk)) => {
+                if body.len() + chunk.len() > MAX_BYTES {
+                    return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
+        }
     }
+    ([(header::CONTENT_TYPE, ct)], body).into_response()
 }
 
 // ---- server ------------------------------------------------------------------
@@ -2475,9 +2554,9 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(8756);
 
-    // The Vite dev server and the Tauri webview origins (shared with the
-    // WebSocket Origin check via ALLOWED_ORIGINS).
-    let origins: Vec<HeaderValue> = ALLOWED_ORIGINS
+    // The Tauri webview origins (and the Vite dev server in debug) — shared with
+    // the WebSocket Origin check via allowed_origins().
+    let origins: Vec<HeaderValue> = allowed_origins()
         .iter()
         .filter_map(|o| o.parse().ok())
         .collect();

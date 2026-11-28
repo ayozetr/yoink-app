@@ -111,7 +111,8 @@ pub fn embed_lyrics(path: &str, text: &str) -> Result<(), String> {
 
 /// Fetch cover bytes (best-effort) for embedding.
 pub async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
-    let resp = reqwest::Client::builder()
+    const MAX_BYTES: usize = 25 * 1024 * 1024; // a cover image is never this big
+    let mut resp = reqwest::Client::builder()
         .user_agent("Yoink")
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(30))
@@ -121,7 +122,21 @@ pub async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
         .send()
         .await
         .ok()?;
-    resp.bytes().await.ok().map(|b| b.to_vec())
+    // Stream with a size cap so a misbehaving host can't balloon memory.
+    let mut buf = Vec::new();
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                if buf.len() + chunk.len() > MAX_BYTES {
+                    return None;
+                }
+                buf.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(_) => return None,
+        }
+    }
+    Some(buf)
 }
 
 // --- catalogue search (Apple Music + Deezer) for the auto-tag card ---------
