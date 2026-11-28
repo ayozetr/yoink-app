@@ -546,7 +546,9 @@ fn patch_chunk_offsets(
     let entry_size = if is_co64 { 8 } else { 4 };
     let count = be_u32(&buf[off + hsize + 4..off + hsize + 8]);
     let mut pos = off + hsize + 8;
-    let end = off + size;
+    // Clamp to the buffer, not just the declared box end: a corrupt MP4 whose box
+    // size overruns the loaded bytes would otherwise slice past `buf` and panic.
+    let end = (off + size).min(buf.len());
     for _ in 0..count {
         if pos + entry_size > end {
             break;
