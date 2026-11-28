@@ -174,8 +174,15 @@ pub fn normalize(path: &str, audio_format: &str, bitrate: &str, target_i: f64) -
         "m4a" => &["-c:a", "aac"],
         "flac" => &["-c:a", "flac"],
         "wav" => &["-c:a", "pcm_s16le"],
+        "opus" => &["-c:a", "libopus"],
         _ => return false,
     };
+    // ffmpeg can't carry an Ogg/Opus cover through the re-encode (it can't write a
+    // picture into Ogg at all), so stash it now and re-embed with lofty after.
+    // mp3/m4a/flac keep theirs by the stream-copy branch below.
+    let opus_cover: Option<Vec<u8>> = (audio_format == "opus")
+        .then(|| crate::autotag::read_cover(path).map(|(bytes, _mime)| bytes))
+        .flatten();
     let Some(measured) = measure(path, target_i) else {
         return false;
     };
@@ -206,14 +213,22 @@ pub fn normalize(path: &str, audio_format: &str, bitrate: &str, target_i: f64) -
         path.to_string(),
         "-af".into(),
         filt,
-        "-ar".into(),
-        sample_rate(path),
-        "-map_metadata".into(),
-        "0".into(),
     ];
+    // Preserve the source sample rate (instead of loudnorm's internal 192 kHz),
+    // except for Opus: libopus only accepts a fixed set of rates (it works at
+    // 48 kHz), so pinning the source rate — often 44.1 kHz — makes it error.
+    // Omitting `-ar` lets ffmpeg resample to a rate Opus supports.
+    if audio_format != "opus" {
+        args.push("-ar".into());
+        args.push(sample_rate(path));
+    }
+    args.push("-map_metadata".into());
+    args.push("0".into());
     // Preserve an embedded cover through the re-encode (only when one exists —
-    // mapping a missing video stream, or muxing one into WAV, would fail).
-    if audio_format != "wav" && has_cover(path) {
+    // mapping a missing video stream, or muxing one into WAV/Opus, would fail).
+    // Opus/Ogg can't hold a picture as a video stream anyway; there the cover
+    // rides along as the METADATA_BLOCK_PICTURE tag copied by `-map_metadata 0`.
+    if !matches!(audio_format, "wav" | "opus") && has_cover(path) {
         for a in [
             "-map",
             "0:a",
@@ -234,6 +249,7 @@ pub fn normalize(path: &str, audio_format: &str, bitrate: &str, target_i: f64) -
     let best = match audio_format {
         "mp3" => Some("320"),
         "m4a" => Some("256"),
+        "opus" => Some("192"),
         _ => None,
     };
     if let Some(b) = best {
@@ -257,7 +273,14 @@ pub fn normalize(path: &str, audio_format: &str, bitrate: &str, target_i: f64) -
         let _ = std::fs::remove_file(&tmp);
         return false;
     }
-    std::fs::rename(&tmp, path).is_ok()
+    if std::fs::rename(&tmp, path).is_err() {
+        return false;
+    }
+    // Restore the Opus cover ffmpeg dropped (best-effort; no-op for the others).
+    if let Some(bytes) = opus_cover {
+        crate::autotag::set_cover(path, &bytes);
+    }
+    true
 }
 
 /// Clip a fully-downloaded file to [start, end] in place by stream copy (no

@@ -1147,7 +1147,12 @@ async fn execute_download(
 
             if req.kind == "audio" && settings.normalize_audio {
                 let fmt = req.audio_format.clone();
-                let bitrate = req.audio_bitrate.clone().unwrap_or_else(|| "best".into());
+                // Mirror the download's bitrate resolution (per-item override, else
+                // the configured default) so the re-encode doesn't jump to "best".
+                let bitrate = req
+                    .audio_bitrate
+                    .clone()
+                    .unwrap_or_else(|| settings.audio_bitrate.clone());
                 let target = settings.normalize_lufs as f64;
                 let pp = path.clone();
                 let done = tokio::task::spawn_blocking(move || {

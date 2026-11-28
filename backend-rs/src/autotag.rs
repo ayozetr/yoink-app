@@ -531,6 +531,32 @@ pub fn read_cover(path: &str) -> Option<(Vec<u8>, String)> {
     Some((pic.data().to_vec(), mime))
 }
 
+/// Embed `bytes` as the sole front cover, replacing any existing art, leaving
+/// the other tags untouched. Used to carry an Ogg/Opus cover across the loudnorm
+/// re-encode (ffmpeg can't write a picture into Ogg). Returns whether it saved.
+pub fn set_cover(path: &str, bytes: &[u8]) -> bool {
+    let Ok(mut tagged) = lofty::read_from_path(path) else {
+        return false;
+    };
+    let tag_type = tagged.primary_tag_type();
+    if tagged.primary_tag_mut().is_none() {
+        tagged.insert_tag(Tag::new(tag_type));
+    }
+    let Some(tag) = tagged.primary_tag_mut() else {
+        return false;
+    };
+    while tag.picture_count() > 0 {
+        tag.remove_picture(0);
+    }
+    tag.push_picture(
+        Picture::unchecked(bytes.to_vec())
+            .pic_type(PictureType::CoverFront)
+            .mime_type(sniff_mime(bytes))
+            .build(),
+    );
+    tag.save_to_path(path, WriteOptions::default()).is_ok()
+}
+
 /// The tags already written to a file, to pre-fill the re-tag panel so the user
 /// sees what's there (identify only guesses from the filename). Best-effort.
 #[derive(Serialize, Default)]
