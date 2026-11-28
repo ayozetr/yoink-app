@@ -742,6 +742,10 @@ fn download_args(req: &DownloadRequest, settings: &AppSettings, out_template: &s
         "--progress".into(),
         "--no-warnings".into(),
         "--no-playlist".into(),
+        // Give up on a dead connection instead of hanging on the OS default, so a
+        // stalled socket surfaces as a (retryable) error rather than a frozen job.
+        "--socket-timeout".into(),
+        "30".into(),
         "-o".into(),
         out_template.into(),
         "--progress-template".into(),
@@ -1033,6 +1037,122 @@ async fn run_download(mut socket: WebSocket) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
+/// yt-dlp prints `[download] <path> has already been downloaded` when it skips an
+/// existing file; `after_move:` then never fires (no move happened), so YDONE is
+/// never emitted even though the file is on disk. Capture the path here so a
+/// re-download of an existing file reports completed, not a spurious error.
+fn already_downloaded_path(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("[download] ")?;
+    let path = rest.strip_suffix(" has already been downloaded")?;
+    (!path.is_empty()).then(|| path.to_string())
+}
+
+/// Outcome of one yt-dlp download run.
+struct DlAttempt {
+    ok: bool,
+    /// The finished file (from YDONE, or the "already downloaded" skip line).
+    final_path: Option<String>,
+    /// yt-dlp's stderr, trimmed — the failure reason when `!ok`.
+    reason: String,
+    /// True once a progress tick arrived, i.e. bytes started flowing. A retry
+    /// after this point would silently re-download, so callers must not retry.
+    started: bool,
+    /// The caller went away (socket closed / cancel flag) and we killed yt-dlp.
+    cancelled: bool,
+}
+
+/// Run yt-dlp once, streaming progress over `tx`. Drains stdout and stderr
+/// concurrently and honours `cancel` even while yt-dlp is stalled, so a dead
+/// connection or a gone client can never deadlock or orphan the child.
+async fn run_one_download(
+    args: &[String],
+    tx: &tokio::sync::mpsc::UnboundedSender<DlEvent>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> DlAttempt {
+    let mut dl_cmd = tokio::process::Command::new(ytdlp_bin());
+    hide_console_tokio(&mut dl_cmd);
+    dl_cmd
+        .args(args)
+        .stdin(std::process::Stdio::null()) // see ytdlp_once: don't inherit the watchdog pipe
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true); // if this task is dropped/aborted, don't orphan yt-dlp
+    let mut child = match dl_cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return DlAttempt {
+                ok: false,
+                final_path: None,
+                reason: format!("could not run yt-dlp: {e}"),
+                started: false,
+                cancelled: false,
+            }
+        }
+    };
+
+    // Drain stderr concurrently in its own task. yt-dlp can write more than the OS
+    // pipe buffer (~64 KB) to stderr before exiting (a flaky HLS source retrying
+    // fragments), and reading it only after `wait()` would fill the pipe, block
+    // yt-dlp, and deadlock the stdout loop below. Capture it for the failure reason.
+    let stderr = child.stderr.take();
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = String::new();
+        if let Some(mut se) = stderr {
+            let _ = se.read_to_string(&mut buf).await;
+        }
+        buf
+    });
+
+    let stdout = child.stdout.take().expect("piped");
+    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let mut final_path: Option<String> = None;
+    let mut already_path: Option<String> = None;
+    let mut started = false;
+    let cancelled = loop {
+        // Race each line against a short tick so a cancel (gone client) is noticed
+        // even while yt-dlp is stalled and emitting nothing — otherwise the loop
+        // would park on `next_line()` forever and leak the process.
+        match tokio::time::timeout(std::time::Duration::from_millis(500), lines.next_line()).await {
+            Ok(Ok(Some(line))) => {
+                if let Some(rest) = line.strip_prefix("YPROG|") {
+                    if let Some(info) = parse_progress(rest) {
+                        started = true;
+                        if tx.send(DlEvent::Progress(info)).is_err()
+                            || cancel.load(std::sync::atomic::Ordering::Relaxed)
+                        {
+                            let _ = child.kill().await;
+                            break true;
+                        }
+                    }
+                } else if line.strip_prefix("YPROC|").is_some() {
+                    let _ = tx.send(DlEvent::Processing);
+                } else if let Some(p) = line.strip_prefix("YDONE|") {
+                    final_path = Some(p.to_string());
+                } else if let Some(p) = already_downloaded_path(&line) {
+                    already_path = Some(p);
+                }
+            }
+            Ok(Ok(None)) | Ok(Err(_)) => break false, // EOF or read error — process is done
+            Err(_) => {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = child.kill().await;
+                    break true;
+                }
+            }
+        }
+    };
+
+    let status = child.wait().await;
+    let reason = stderr_task.await.unwrap_or_default();
+    DlAttempt {
+        ok: matches!(status, Ok(s) if s.success()),
+        final_path: final_path.or(already_path),
+        reason: reason.trim().to_string(),
+        started,
+        cancelled,
+    }
+}
+
 /// Run a download end to end: spawn yt-dlp, stream progress + the terminal
 /// completed/error over `tx`, post-process (HLS trim, .nfo, loudnorm, VR) and
 /// record history. `cancel` stops the download when the caller goes away. Shared
@@ -1057,53 +1177,69 @@ async fn execute_download(
         other => other,
     };
     let template = format!("{}/{}.%(ext)s", dir.display(), dl_template);
-    let mut args = download_args(req, settings, &template);
     // PO token: in auto mode, mint a session GVS token in the app's WebView (bound
     // to visitor_data, handed to the web clients); otherwise the manual token(s).
-    if let Some(v) = po_token::download_extractor_args(&req.url, settings).await {
-        args.push("--extractor-args".into());
-        args.push(v);
-    }
-
-    let mut dl_cmd = tokio::process::Command::new(ytdlp_bin());
-    hide_console_tokio(&mut dl_cmd);
-    let mut child = match dl_cmd
-        .args(&args)
-        .stdin(std::process::Stdio::null()) // see ytdlp_once: don't inherit the watchdog pipe
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = tx.send(DlEvent::Error(format!("could not run yt-dlp: {e}")));
-            return;
+    let po_arg = po_token::download_extractor_args(&req.url, settings).await;
+    let with_po = |mut a: Vec<String>| {
+        if let Some(v) = &po_arg {
+            a.push("--extractor-args".into());
+            a.push(v.clone());
         }
+        a
     };
+    let primary = with_po(download_args(req, settings, &template));
+    // A locked/unreadable browser cookie store (Firefox profile lock, Chrome's
+    // app-bound decryption) fails before any bytes; keep a cookie-less variant to
+    // retry with, mirroring the metadata path's `with_cookie_fallback`.
+    let has_browser = settings
+        .cookies_from_browser
+        .as_deref()
+        .is_some_and(|s| !s.is_empty());
+    let fallback = has_browser.then(|| {
+        let mut s = settings.clone();
+        s.cookies_from_browser = None;
+        with_po(download_args(req, &s, &template))
+    });
 
-    let stdout = child.stdout.take().expect("piped");
-    let mut lines = tokio::io::BufReader::new(stdout).lines();
-    let mut final_path: Option<String> = None;
-    while let Ok(Some(line)) = lines.next_line().await {
-        if let Some(rest) = line.strip_prefix("YPROG|") {
-            if let Some(info) = parse_progress(rest) {
-                if tx.send(DlEvent::Progress(info)).is_err()
-                    || cancel.load(std::sync::atomic::Ordering::Relaxed)
-                {
-                    let _ = child.kill().await; // caller went away — stop downloading
-                    return;
-                }
-            }
-        } else if line.strip_prefix("YPROC|").is_some() {
-            // yt-dlp entered post-processing (extract audio / merge) — tell the UI.
-            let _ = tx.send(DlEvent::Processing);
-        } else if let Some(p) = line.strip_prefix("YDONE|") {
-            final_path = Some(p.to_string());
+    // Transient-retry + browser-cookie fallback, like run_ytdlp_json and the legacy
+    // downloader: a flaky anti-bot 403 or a fragile browser cookie store shouldn't
+    // fail a download the retry/fallback would rescue. Retry ONLY before bytes land
+    // (`started`), so a mid-stream blip never silently re-downloads.
+    let mut use_fallback = false;
+    let mut attempt = DlAttempt {
+        ok: false,
+        final_path: None,
+        reason: "download failed".into(),
+        started: false,
+        cancelled: false,
+    };
+    for i in 0..3u32 {
+        let args = if use_fallback {
+            fallback.as_deref().unwrap()
+        } else {
+            &primary
+        };
+        attempt = run_one_download(args, tx, cancel).await;
+        if attempt.cancelled {
+            return; // caller went away — stay silent
+        }
+        if attempt.ok || attempt.started {
+            break; // success, or bytes already on disk (don't re-download)
+        }
+        if has_browser && !use_fallback {
+            use_fallback = true; // drop the fragile browser store and retry now
+            continue;
+        }
+        if !is_transient(&attempt.reason) {
+            break; // a permanent failure (private/deleted/unsupported) — don't retry
+        }
+        if i < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         }
     }
 
-    let status = child.wait().await;
-    let ok = matches!(status, Ok(s) if s.success());
+    let ok = attempt.ok;
+    let mut final_path = attempt.final_path.clone();
 
     // Download done → signal the post-processing phase (trim / loudnorm / VR /
     // nfo) so the UI shows "processing" instead of a stalled 100% bar.
@@ -1249,16 +1385,11 @@ async fn execute_download(
             }
         }
     } else {
-        // stderr is small (--no-warnings); read it for the failure reason.
-        let mut buf = String::new();
-        if let Some(mut se) = child.stderr.take() {
-            let _ = se.read_to_string(&mut buf).await;
-        }
-        let reason = buf.trim();
-        let reason = if reason.is_empty() {
+        // The failure reason is yt-dlp's stderr, captured by run_one_download.
+        let reason = if attempt.reason.is_empty() {
             "download failed".to_string()
         } else {
-            reason.to_string()
+            attempt.reason.clone()
         };
         record_download(
             &req.url,
