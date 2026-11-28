@@ -1007,6 +1007,11 @@ impl App {
                 is_vr,
                 vr_layout: is_vr.then(|| self.vr_layout.clone()),
                 auto_vr: false,
+                // Size estimate for the backend's free-disk pre-check (best-effort).
+                estimated_size: match &self.preview {
+                    Preview::Video(v) => v.estimated_size(&self.kind, &self.quality),
+                    _ => None,
+                },
             }),
             crate::api::AutotagOpts {
                 fetch_lyrics: self.settings.as_ref().is_some_and(|s| s.fetch_lyrics),

@@ -171,6 +171,10 @@ struct DownloadRequest {
     vr_layout: Option<String>,
     #[serde(default)]
     auto_vr: bool,
+    /// Client-side size estimate (bytes) for a free-disk pre-check. Optional and
+    /// best-effort — absent or 0 means "unknown", and the check is skipped.
+    #[serde(default)]
+    estimated_size: Option<i64>,
 }
 
 fn d_video() -> String {
@@ -718,7 +722,11 @@ fn download_dir() -> std::path::PathBuf {
 }
 
 fn err_event(msg: &str) -> Message {
-    Message::Text(serde_json::json!({ "type": "error", "message": msg }).to_string().into())
+    Message::Text(
+        serde_json::json!({ "type": "error", "message": msg })
+            .to_string()
+            .into(),
+    )
 }
 
 /// yt-dlp format-sort token for a preferred video codec ("any" = no preference).
@@ -1191,6 +1199,25 @@ async fn execute_download(
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::path::PathBuf::from(&settings.download_dir));
     let _ = std::fs::create_dir_all(&dir);
+
+    // Free-disk pre-check — fail OPEN so it can never wrongly block a download:
+    // only refuse when we both know the size (client estimate) AND the disk
+    // plainly can't hold even the finished file. Unknown size, or unreadable free
+    // space, proceeds (a genuine mid-download out-of-space still errors normally,
+    // and the `.part` lets the user resume after freeing space).
+    if let Some(est) = req.estimated_size.filter(|&s| s > 0) {
+        if let Ok(free) = fs4::available_space(&dir) {
+            if free < est as u64 {
+                let _ = tx.send(DlEvent::Error(format!(
+                    "Not enough free disk space — only {} left, need about {}.",
+                    humanize_bytes(free as i64),
+                    humanize_bytes(est)
+                )));
+                return;
+            }
+        }
+    }
+
     // The autotag filename markers (%(autotag)s / %(autotag_ta)s) are not real
     // yt-dlp fields — yt-dlp writes "NA" for them, which then poisons the autotag
     // lookup (it keys on the filename). They mean "name it after the autotag

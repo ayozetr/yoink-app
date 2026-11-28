@@ -394,6 +394,9 @@ pub struct DownloadReq {
     pub vr_layout: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub auto_vr: bool,
+    /// Client-side size estimate (bytes) for the backend's free-disk pre-check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_size: Option<i64>,
 }
 
 /// The fields of `VideoInfo` the preview shows.

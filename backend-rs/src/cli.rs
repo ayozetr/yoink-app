@@ -296,6 +296,7 @@ fn build_request(
         is_vr: is_video && args.vr_layout.is_some(),
         vr_layout: args.vr_layout.clone().or_else(|| Some("180_sbs".into())),
         auto_vr: is_video && args.vr && args.vr_layout.is_none(),
+        estimated_size: None, // CLI has no client estimate — skip the disk pre-check
     }
 }
 
