@@ -1,11 +1,11 @@
 # Yoink Media Downloader
 
 [![Release](https://img.shields.io/github/v/release/ayozetr/yoink-app?label=release&color=7c3aed)](https://github.com/ayozetr/yoink-app/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2563eb)
-![egui](https://img.shields.io/badge/UI-egui-000000)
-![Rust](https://img.shields.io/badge/Rust-native-000000?logo=rust&logoColor=white)
-![Powered by yt-dlp](https://img.shields.io/badge/powered%20by-yt--dlp-cc0000)
-[![Downloads](https://img.shields.io/github/downloads/ayozetr/yoink-app/total.svg?color=2ea44f)](https://github.com/ayozetr/yoink-app/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-7c3aed)
+[![Downloads](https://img.shields.io/github/downloads/ayozetr/yoink-app/total.svg?color=7c3aed)](https://github.com/ayozetr/yoink-app/releases/latest)
+![egui](https://img.shields.io/badge/UI-egui-7c3aed)
+![Rust](https://img.shields.io/badge/Rust-native-7c3aed?logo=rust&logoColor=white)
+![Powered by yt-dlp](https://img.shields.io/badge/powered%20by-yt--dlp-7c3aed)
 
 ![Yoink — the analyze view with the format and quality picker](docs/screenshot.png)
 
