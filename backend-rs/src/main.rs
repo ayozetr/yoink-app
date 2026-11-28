@@ -742,6 +742,12 @@ fn download_args(req: &DownloadRequest, settings: &AppSettings, out_template: &s
         "--progress".into(),
         "--no-warnings".into(),
         "--no-playlist".into(),
+        // Resume a partially downloaded `.part` instead of restarting from zero, so
+        // an interrupted download continues on the next attempt. This is yt-dlp's
+        // default; set it explicitly so a user's yt-dlp.conf can't flip it to
+        // --no-continue. (On a server without range support yt-dlp restarts by
+        // itself, so this is always safe.)
+        "--continue".into(),
         // Give up on a dead connection instead of hanging on the OS default, so a
         // stalled socket surfaces as a (retryable) error rather than a frozen job.
         "--socket-timeout".into(),
@@ -1221,8 +1227,10 @@ async fn execute_download(
 
     // Transient-retry + browser-cookie fallback, like run_ytdlp_json and the legacy
     // downloader: a flaky anti-bot 403 or a fragile browser cookie store shouldn't
-    // fail a download the retry/fallback would rescue. Retry ONLY before bytes land
-    // (`started`), so a mid-stream blip never silently re-downloads.
+    // fail a download the retry/fallback would rescue. A mid-stream blip is retried
+    // too — `--continue` resumes from the `.part` rather than restarting — but the
+    // cookie fallback only fires before any bytes, so the cookie store is never
+    // swapped mid-stream.
     let mut use_fallback = false;
     let mut attempt = DlAttempt {
         ok: false,
@@ -1241,16 +1249,20 @@ async fn execute_download(
         if attempt.cancelled {
             return; // caller went away — stay silent
         }
-        if attempt.ok || attempt.started {
-            break; // success, or bytes already on disk (don't re-download)
+        if attempt.ok {
+            break;
         }
-        if has_browser && !use_fallback {
+        // Cookie fallback only before any bytes land — never swap the cookie store
+        // mid-stream (a resume must keep using the cookies that got it this far).
+        if has_browser && !use_fallback && !attempt.started {
             use_fallback = true; // drop the fragile browser store and retry now
             continue;
         }
         if !is_transient(&attempt.reason) {
             break; // a permanent failure (private/deleted/unsupported) — don't retry
         }
+        // Transient: retry. If bytes already landed, --continue resumes from the
+        // `.part` instead of restarting, so a mid-stream blip is recovered too.
         if i < 2 {
             tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         }
