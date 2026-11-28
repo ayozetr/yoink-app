@@ -1036,7 +1036,9 @@ const DEEZER_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_milli
 fn deezer_gate() -> std::time::Duration {
     static GATE: OnceLock<std::sync::Mutex<std::time::Instant>> = OnceLock::new();
     let gate = GATE.get_or_init(|| std::sync::Mutex::new(std::time::Instant::now()));
-    let mut next = gate.lock().unwrap();
+    // Tolerate a poisoned lock (a panic elsewhere while held) instead of
+    // propagating the panic to every later paced call.
+    let mut next = gate.lock().unwrap_or_else(|e| e.into_inner());
     let now = std::time::Instant::now();
     let wait = next.saturating_duration_since(now);
     *next = now.max(*next) + DEEZER_MIN_INTERVAL;

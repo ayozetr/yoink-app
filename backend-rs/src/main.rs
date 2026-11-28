@@ -976,8 +976,14 @@ async fn ws_download(ws: WebSocketUpgrade, headers: HeaderMap) -> Response {
     // could open this socket and silently drive downloads. The native client
     // sends no Origin header; a browser always does — so reject any Origin that
     // isn't one of the allowed dev origins.
-    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        if !allowed_origins().contains(&origin) {
+    // The native client sends no Origin (allowed); any present Origin must be on
+    // the allowlist — a present-but-unparseable one is rejected, not waved through.
+    if let Some(v) = headers.get(header::ORIGIN) {
+        let allowed = v
+            .to_str()
+            .ok()
+            .is_some_and(|o| allowed_origins().contains(&o));
+        if !allowed {
             return StatusCode::FORBIDDEN.into_response();
         }
     }
@@ -2430,6 +2436,13 @@ fn path_in_download_dir(path: &str) -> bool {
     let dl = std::path::PathBuf::from(&load_settings().download_dir);
     let dl = dl.canonicalize().unwrap_or(dl);
     let p = std::path::PathBuf::from(path);
+    // Reject any `..` outright: for a non-existent path canonicalize fails and the
+    // raw-path fallback would let `/<dl>/../../etc/passwd` pass the prefix check.
+    if p.components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return false;
+    }
     let p = p.canonicalize().unwrap_or(p);
     p == dl || p.starts_with(&dl)
 }
@@ -2613,8 +2626,20 @@ async fn main() {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     println!("yoink-core {APP_VERSION} listening on http://{addr}");
     log_line(&format!("yoink-core {APP_VERSION} started on port {port}"));
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    let listener = match tokio::net::TcpListener::bind(addr).await {
+        Ok(l) => l,
+        Err(e) => {
+            // The port is taken (likely another yoink-core already serving it, or
+            // a lingering socket) — exit cleanly instead of panicking with a
+            // backtrace; the desktop app reuses whatever is on the port.
+            log_line(&format!("could not bind {addr}: {e} — exiting"));
+            eprintln!("yoink-core: could not bind {addr}: {e}");
+            return;
+        }
+    };
+    if let Err(e) = axum::serve(listener, app).await {
+        log_line(&format!("server error: {e}"));
+    }
 }
 
 #[cfg(test)]

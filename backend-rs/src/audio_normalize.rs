@@ -71,11 +71,19 @@ fn run_timed(mut cmd: Command, secs: u64) -> Option<std::process::Output> {
                 if std::time::Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
+                    let _ = h_out.join(); // reap the reader threads (pipes closed by kill)
+                    let _ = h_err.join();
                     return None;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            Err(_) => return None,
+            Err(_) => {
+                let _ = child.kill(); // don't orphan the child on a wait error
+                let _ = child.wait();
+                let _ = h_out.join();
+                let _ = h_err.join();
+                return None;
+            }
         }
     }
 }
