@@ -5457,6 +5457,28 @@ fn render_markdown(ui: &mut egui::Ui, p: theme::Palette, body: &str) {
     // Strip the inline markers we don't render as styling (bold/italic/code) so
     // they don't show raw. `**` first, then any remaining single `*` (italic).
     let clean = |s: &str| s.replace("**", "").replace(['*', '`'], "");
+    // Soft line breaks inside a paragraph (as GitHub release notes hard-wrap at
+    // ~80 cols) are joined into one label, so egui re-wraps to the panel width
+    // instead of leaving a ragged gap after every source line. A blank line,
+    // heading, bullet or rule flushes the pending paragraph.
+    let mut para = String::new();
+    let flush = |ui: &mut egui::Ui, para: &mut String| {
+        if para.is_empty() {
+            return;
+        }
+        let t = para.trim();
+        // A paragraph that is entirely bold reads as emphasis.
+        if t.len() > 4 && t.starts_with("**") && t.ends_with("**") {
+            ui.label(
+                RichText::new(clean(t))
+                    .family(crate::fonts::semibold())
+                    .color(p.fg),
+            );
+        } else {
+            ui.label(RichText::new(clean(t)).color(p.fg_dim));
+        }
+        para.clear();
+    };
     for line in body.lines() {
         let t = line.trim();
         // Horizontal rule: a line made only of -, _ or * (3 or more).
@@ -5464,7 +5486,11 @@ fn render_markdown(ui: &mut egui::Ui, p: theme::Palette, body: &str) {
             && (t.bytes().all(|c| c == b'-')
                 || t.bytes().all(|c| c == b'_')
                 || t.bytes().all(|c| c == b'*'));
-        if is_rule {
+        if t.is_empty() {
+            flush(ui, &mut para);
+            ui.add_space(4.0);
+        } else if is_rule {
+            flush(ui, &mut para);
             ui.add_space(7.0);
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
@@ -5475,6 +5501,7 @@ fn render_markdown(ui: &mut egui::Ui, p: theme::Palette, body: &str) {
             );
             ui.add_space(7.0);
         } else if let Some(h) = t.strip_prefix("## ").or_else(|| t.strip_prefix("### ")) {
+            flush(ui, &mut para);
             ui.add_space(6.0);
             ui.label(
                 RichText::new(clean(h))
@@ -5483,6 +5510,7 @@ fn render_markdown(ui: &mut egui::Ui, p: theme::Palette, body: &str) {
             );
             ui.add_space(2.0);
         } else if let Some(h) = t.strip_prefix("# ") {
+            flush(ui, &mut para);
             ui.add_space(6.0);
             ui.label(
                 RichText::new(clean(h))
@@ -5492,22 +5520,17 @@ fn render_markdown(ui: &mut egui::Ui, p: theme::Palette, body: &str) {
             );
             ui.add_space(2.0);
         } else if let Some(b) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            flush(ui, &mut para);
             ui.label(RichText::new(format!("•  {}", clean(b))).color(p.fg_dim));
-        } else if !t.is_empty() {
-            // A line that is entirely bold reads as emphasis.
-            if t.len() > 4 && t.starts_with("**") && t.ends_with("**") {
-                ui.label(
-                    RichText::new(clean(t))
-                        .family(crate::fonts::semibold())
-                        .color(p.fg),
-                );
-            } else {
-                ui.label(RichText::new(clean(t)).color(p.fg_dim));
-            }
         } else {
-            ui.add_space(4.0);
+            // A plain text line: join it onto the pending paragraph.
+            if !para.is_empty() {
+                para.push(' ');
+            }
+            para.push_str(t);
         }
     }
+    flush(ui, &mut para);
 }
 
 /// A big Gloock number with a small uppercase caption, as in the history header.
