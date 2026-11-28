@@ -53,67 +53,121 @@ fn locate() -> PathBuf {
     "yoink-core".into()
 }
 
-/// Owns the spawned backend (if we started one) and stops it on drop.
-pub struct Backend(Option<Child>);
+/// Owns the spawned backend (if we started one) and stops it on drop. A
+/// supervisor thread watches the port and respawns the backend if it dies, so a
+/// mid-session crash recovers instead of leaving the app permanently unable to
+/// reach its backend.
+pub struct Backend {
+    child: std::sync::Arc<std::sync::Mutex<Option<Child>>>,
+    shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Wait up to ~8 s for the backend to start accepting connections.
+fn await_ready() {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline && !responding() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
 
 impl Backend {
     /// Start the backend unless one is already serving the port, then wait (up to
-    /// ~8 s) for it to accept connections.
+    /// ~8 s) for it to accept connections, and supervise it for the app's lifetime.
     pub fn ensure() -> Backend {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        // Reuse a dev backend untouched (and don't supervise someone else's).
         if responding() {
-            return Backend(None); // reuse a dev backend
-        }
-        let bin = locate();
-        let mut cmd = Command::new(&bin);
-        // On Windows yoink-core is a console binary; without this it would pop a
-        // console window behind the app. CREATE_NO_WINDOW keeps it hidden (and the
-        // yt-dlp/ffmpeg children it spawns inherit no console either).
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        }
-        // Hold the backend's stdin open: its watchdog exits the moment this pipe
-        // closes, so the backend dies with us even on a hard kill (when Drop can't
-        // run) — the same trick the Tauri shell used.
-        cmd.env("YOINK_STDIN_WATCHDOG", "1").stdin(Stdio::piped());
-        // Point it at the bundled yt-dlp/ffmpeg if they sit beside the binary
-        // (`.exe` on Windows), so it never depends on PATH or the search order.
-        if let Some(dir) = bin.parent().filter(|d| !d.as_os_str().is_empty()) {
-            let exe = std::env::consts::EXE_SUFFIX; // "" on unix, ".exe" on Windows
-                                                    // Windows ships yt-dlp as a onedir build under ytdlp/ (yt-dlp.exe +
-                                                    // _internal/, so it doesn't self-extract on every run); other targets
-                                                    // keep the single binary beside us. Prefer the onedir when present.
-            let onedir = dir.join("ytdlp").join(format!("yt-dlp{exe}"));
-            let ytdlp = if onedir.exists() {
-                onedir
-            } else {
-                dir.join(format!("yt-dlp{exe}"))
+            return Backend {
+                child: Arc::new(Mutex::new(None)),
+                shutdown: Arc::new(AtomicBool::new(false)),
             };
-            if ytdlp.exists() {
-                cmd.env("YOINK_YTDLP", ytdlp);
-            }
-            if dir.join(format!("ffmpeg{exe}")).exists() {
-                cmd.env("YOINK_FFMPEG", dir);
-            }
         }
-        // Keep the child (incl. its stdin) alive for the app's lifetime.
-        let child = cmd.spawn().ok();
-        if child.is_some() {
-            let deadline = Instant::now() + Duration::from_secs(8);
-            while Instant::now() < deadline && !responding() {
-                std::thread::sleep(Duration::from_millis(100));
+
+        let child = Arc::new(Mutex::new(spawn_backend()));
+        await_ready();
+        let shutdown = Arc::new(AtomicBool::new(false));
+
+        // Supervisor: if the backend stops responding (crash/kill, or a first
+        // spawn that failed), reap it and respawn so the app self-heals.
+        let (c, sd) = (child.clone(), shutdown.clone());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(3));
+            if sd.load(Ordering::Relaxed) {
+                break;
             }
-        }
-        Backend(child)
+            if responding() {
+                continue;
+            }
+            {
+                let mut guard = match c.lock() {
+                    Ok(g) => g,
+                    Err(_) => break,
+                };
+                if let Some(mut dead) = guard.take() {
+                    let _ = dead.kill();
+                    let _ = dead.wait(); // reap before replacing
+                }
+                *guard = spawn_backend();
+            }
+            await_ready();
+        });
+
+        Backend { child, shutdown }
     }
+}
+
+/// Spawn a fresh `yoink-core` process (no port check — the caller decides).
+/// Returns None if the binary couldn't be launched.
+fn spawn_backend() -> Option<Child> {
+    let bin = locate();
+    let mut cmd = Command::new(&bin);
+    // On Windows yoink-core is a console binary; without this it would pop a
+    // console window behind the app. CREATE_NO_WINDOW keeps it hidden (and the
+    // yt-dlp/ffmpeg children it spawns inherit no console either).
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    // Hold the backend's stdin open: its watchdog exits the moment this pipe
+    // closes, so the backend dies with us even on a hard kill (when Drop can't
+    // run) — the same trick the Tauri shell used.
+    cmd.env("YOINK_STDIN_WATCHDOG", "1").stdin(Stdio::piped());
+    // Point it at the bundled yt-dlp/ffmpeg if they sit beside the binary
+    // (`.exe` on Windows), so it never depends on PATH or the search order.
+    if let Some(dir) = bin.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let exe = std::env::consts::EXE_SUFFIX; // "" on unix, ".exe" on Windows
+                                                // Windows ships yt-dlp as a onedir build under ytdlp/ (yt-dlp.exe +
+                                                // _internal/, so it doesn't self-extract on every run); other targets
+                                                // keep the single binary beside us. Prefer the onedir when present.
+        let onedir = dir.join("ytdlp").join(format!("yt-dlp{exe}"));
+        let ytdlp = if onedir.exists() {
+            onedir
+        } else {
+            dir.join(format!("yt-dlp{exe}"))
+        };
+        if ytdlp.exists() {
+            cmd.env("YOINK_YTDLP", ytdlp);
+        }
+        if dir.join(format!("ffmpeg{exe}")).exists() {
+            cmd.env("YOINK_FFMPEG", dir);
+        }
+    }
+    // Keep the child (incl. its stdin) alive for the app's lifetime.
+    cmd.spawn().ok()
 }
 
 impl Drop for Backend {
     fn drop(&mut self) {
-        if let Some(mut c) = self.0.take() {
-            let _ = c.kill();
-            let _ = c.wait();
+        use std::sync::atomic::Ordering;
+        self.shutdown.store(true, Ordering::Relaxed); // stop the supervisor respawning
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut c) = guard.take() {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
         }
     }
 }
