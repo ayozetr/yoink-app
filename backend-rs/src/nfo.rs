@@ -117,12 +117,15 @@ pub fn from_info(info: &Value, kind: &str) -> String {
             .to_string()
     };
     let upload_date = g("upload_date"); // YYYYMMDD
-    let year = if upload_date.len() >= 4 {
+    // Guard on all-ASCII-digits: a malformed extractor value with a multibyte
+    // char would otherwise make the byte slices panic on a char boundary.
+    let ymd = upload_date.len() == 8 && upload_date.bytes().all(|b| b.is_ascii_digit());
+    let year = if ymd || (upload_date.len() == 4 && upload_date.bytes().all(|b| b.is_ascii_digit())) {
         upload_date[..4].to_string()
     } else {
         String::new()
     };
-    let premiered = if upload_date.len() == 8 {
+    let premiered = if ymd {
         format!(
             "{}-{}-{}",
             &upload_date[..4],

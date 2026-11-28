@@ -476,11 +476,19 @@ fn locate_video_sample_entry(
         let Some((_, h_off, _, h_hdr)) = find(buf, mdia_off, mdia_end, "hdlr", mdia_hdr) else {
             continue;
         };
+        // A box may declare a size too small to hold the field we read; guard the
+        // slice so a corrupt/truncated MP4 is skipped instead of panicking.
+        if h_off + h_hdr + 12 > buf.len() {
+            continue;
+        }
         let handler = &buf[h_off + h_hdr + 8..h_off + h_hdr + 12];
         if handler != b"vide" || insert.is_some() {
             continue;
         }
         let (_, stsd_off, stsd_size, stsd_hdr) = find(buf, stbl_off, stbl_end, "stsd", stbl_hdr)?;
+        if stsd_off + stsd_hdr + 8 > buf.len() {
+            continue;
+        }
         let entry_count = be_u32(&buf[stsd_off + stsd_hdr + 4..stsd_off + stsd_hdr + 8]);
         if entry_count != 1 {
             return None; // multiple sample entries — unsafe
@@ -530,6 +538,10 @@ fn patch_chunk_offsets(
     delta: u64,
 ) -> Option<()> {
     let (off, size, hsize) = boxt;
+    // Guard the header reads against a box declared too small (corrupt MP4).
+    if off + hsize + 8 > buf.len() {
+        return None;
+    }
     let is_co64 = &buf[off + 4..off + 8] == b"co64";
     let entry_size = if is_co64 { 8 } else { 4 };
     let count = be_u32(&buf[off + hsize + 4..off + hsize + 8]);

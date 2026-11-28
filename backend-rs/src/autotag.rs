@@ -237,7 +237,8 @@ fn map_itunes(data: &Value) -> Vec<TagCandidate> {
                 title: sget(item, "trackName").unwrap_or_default(),
                 artist: sget(item, "artistName").unwrap_or_default(),
                 album: clean_album(sget(item, "collectionName")),
-                year: (date.len() >= 4).then(|| date[..4].to_string()),
+                // `get(..4)` yields None (not a panic) if byte 4 isn't a char boundary.
+                year: date.get(..4).map(str::to_string),
                 genre: sget(item, "primaryGenreName"),
                 track_number: item.get("trackNumber").and_then(Value::as_i64),
                 cover_url: sget(item, "artworkUrl100")
@@ -723,7 +724,7 @@ fn map_musicbrainz(data: &Value) -> Vec<TagCandidate> {
                 title: sget(rec, "title").unwrap_or_default(),
                 artist: name,
                 album: release.and_then(|r| sget(r, "title")),
-                year: (date.len() >= 4).then(|| date[..4].to_string()),
+                year: date.get(..4).map(str::to_string),
                 genre: None,
                 track_number: None,
                 // Cover Art Archive serves the front cover by release MBID (307 → image, else 404).

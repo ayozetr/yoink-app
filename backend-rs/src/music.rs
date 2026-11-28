@@ -652,7 +652,7 @@ fn apple_track(item: &Value, album_name: Option<&str>) -> Option<MusicTrack> {
         album: album_name
             .map(str::to_string)
             .or_else(|| s(item, "collectionName")),
-        year: (date.len() >= 4).then(|| date[..4].to_string()),
+        year: date.get(..4).map(str::to_string),
         cover_url: art,
         source_url: s(item, "trackViewUrl").unwrap_or_default(),
     })
