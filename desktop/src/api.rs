@@ -630,7 +630,17 @@ impl Backend {
                             tokio::spawn(async move { apply_tags(*args, evt_tx, ctx).await });
                         }
                         Cmd::ImportTrack(t) => {
-                            tokio::spawn(async move { import_track(*t, evt_tx, ctx).await });
+                            // Track the handle like Cmd::Download so Skip/Stop
+                            // (Cmd::CancelDownload) actually aborts a music-import
+                            // download instead of leaving it running — which would
+                            // desync the queue (wrong item marked done, two
+                            // concurrent downloads, a stray tag panel).
+                            current_dl = Some(
+                                tokio::spawn(
+                                    async move { import_track(*t, evt_tx, ctx).await },
+                                )
+                                .abort_handle(),
+                            );
                         }
                         Cmd::SaveSettings(s) => {
                             tokio::spawn(async move { save_settings(s, evt_tx, ctx).await });
