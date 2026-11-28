@@ -1207,11 +1207,14 @@ async fn execute_download(
     // and the `.part` lets the user resume after freeing space).
     if let Some(est) = req.estimated_size.filter(|&s| s > 0) {
         if let Ok(free) = fs4::available_space(&dir) {
-            if free < est as u64 {
+            // The estimate is codec-blind (it takes the largest format at the target
+            // height) and filesize_approx can read high, so the real file is often
+            // smaller than `est`. To never wrongly block a download that would fit,
+            // refuse only when the disk can't hold even half the estimate.
+            if free < (est as u64) / 2 {
                 let _ = tx.send(DlEvent::Error(format!(
-                    "Not enough free disk space — only {} left, need about {}.",
-                    humanize_bytes(free as i64),
-                    humanize_bytes(est)
+                    "Not enough free disk space — only {} left.",
+                    humanize_bytes(free as i64)
                 )));
                 return;
             }
@@ -1253,11 +1256,10 @@ async fn execute_download(
     });
 
     // Transient-retry + browser-cookie fallback, like run_ytdlp_json and the legacy
-    // downloader: a flaky anti-bot 403 or a fragile browser cookie store shouldn't
-    // fail a download the retry/fallback would rescue. A mid-stream blip is retried
-    // too — `--continue` resumes from the `.part` rather than restarting — but the
-    // cookie fallback only fires before any bytes, so the cookie store is never
-    // swapped mid-stream.
+    // downloader. Transient failures (anti-bot 403, network blip) are retried with
+    // the same cookies — `--continue` resumes from the `.part` even mid-stream. A
+    // permanent-looking pre-byte failure additionally drops the fragile browser
+    // cookie store once (a locked/undecryptable DB), then gives up.
     let mut use_fallback = false;
     let mut attempt = DlAttempt {
         ok: false,
@@ -1279,17 +1281,21 @@ async fn execute_download(
         if attempt.ok {
             break;
         }
-        // Cookie fallback only before any bytes land — never swap the cookie store
-        // mid-stream (a resume must keep using the cookies that got it this far).
-        if has_browser && !use_fallback && !attempt.started {
-            use_fallback = true; // drop the fragile browser store and retry now
-            continue;
-        }
         if !is_transient(&attempt.reason) {
-            break; // a permanent failure (private/deleted/unsupported) — don't retry
+            // A permanent-looking failure before any bytes may be the fragile
+            // browser cookie store itself (locked DB, decryption error) — try once
+            // without it before giving up. Only here, not on a transient blip: a
+            // cookie-required video still needs its cookies on the retry, and a
+            // resume must keep the cookies that got it this far (never swap after
+            // bytes have flowed).
+            if has_browser && !use_fallback && !attempt.started {
+                use_fallback = true;
+                continue;
+            }
+            break; // genuinely permanent (private/deleted/unsupported)
         }
-        // Transient: retry. If bytes already landed, --continue resumes from the
-        // `.part` instead of restarting, so a mid-stream blip is recovered too.
+        // Transient: retry with the same cookies. If bytes already landed,
+        // --continue resumes from the `.part` instead of restarting.
         if i < 2 {
             tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         }
