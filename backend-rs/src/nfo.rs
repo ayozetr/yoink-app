@@ -116,11 +116,12 @@ pub fn from_info(info: &Value, kind: &str) -> String {
             .unwrap_or("")
             .to_string()
     };
-    let upload_date = g("upload_date"); // YYYYMMDD
-    // Guard on all-ASCII-digits: a malformed extractor value with a multibyte
-    // char would otherwise make the byte slices panic on a char boundary.
+    // upload_date is YYYYMMDD. Guard on all-ASCII-digits so a malformed extractor
+    // value with a multibyte char can't make the byte slices panic on a boundary.
+    let upload_date = g("upload_date");
     let ymd = upload_date.len() == 8 && upload_date.bytes().all(|b| b.is_ascii_digit());
-    let year = if ymd || (upload_date.len() == 4 && upload_date.bytes().all(|b| b.is_ascii_digit())) {
+    let yyyy = upload_date.len() == 4 && upload_date.bytes().all(|b| b.is_ascii_digit());
+    let year = if ymd || yyyy {
         upload_date[..4].to_string()
     } else {
         String::new()

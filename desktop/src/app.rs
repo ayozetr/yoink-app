@@ -5183,8 +5183,8 @@ fn relative(iso: &str, lang: Lang) -> String {
         Lang::Ja => isolang::Language::Jpn,
         Lang::Ko => isolang::Language::Kor,
     };
-    let Some(boxed) = timeago::from_isolang(iso_lang)
-        .or_else(|| timeago::from_isolang(isolang::Language::Eng))
+    let Some(boxed) =
+        timeago::from_isolang(iso_lang).or_else(|| timeago::from_isolang(isolang::Language::Eng))
     else {
         // Never panic the per-frame render loop — fall back to the raw date.
         return iso.chars().take(10).collect();
