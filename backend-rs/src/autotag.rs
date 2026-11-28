@@ -113,6 +113,8 @@ pub fn embed_lyrics(path: &str, text: &str) -> Result<(), String> {
 pub async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
     let resp = reqwest::Client::builder()
         .user_agent("Yoink")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30))
         .build()
         .ok()?
         .get(url)
@@ -145,6 +147,10 @@ pub struct TagCandidate {
 fn http() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent("Yoink")
+        // A stalled catalogue host must never hang the auto-tag/finalize step;
+        // get_json/get_text already treat any error as a best-effort miss.
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
         .build()
         .unwrap_or_default()
 }
@@ -675,6 +681,8 @@ async fn musicbrainz_search(artist: &str, title: &str) -> Vec<TagCandidate> {
     // MusicBrainz requires a descriptive, contactable User-Agent.
     let client = reqwest::Client::builder()
         .user_agent("Yoink/4.4.0 (+https://github.com/ayozetr/yoink-app)")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
         .build()
         .unwrap_or_default();
     let data = match client

@@ -86,6 +86,10 @@ pub fn detect_source(url: &str) -> Option<&'static str> {
 fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent("Yoink")
+        // Bound every music-resolve/match request so a stalled host can't hang
+        // the import; callers already treat errors as best-effort.
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
         .build()
         .unwrap_or_default()
 }
@@ -248,9 +252,23 @@ pub async fn resolve_deezer(url: &str) -> Result<MusicImportInfo, String> {
         if items.len() >= 2000 {
             break;
         }
-        let page = get_json(&n).await?;
-        if let Some(arr) = page.get("data").and_then(Value::as_array) {
-            items.extend(arr.iter().cloned());
+        // A transient failure fetching a later page shouldn't discard the tracks
+        // already collected — stop paging and return what we have (like Spotify).
+        let Ok(page) = get_json(&n).await else {
+            break;
+        };
+        let added = page
+            .get("data")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                items.extend(arr.iter().cloned());
+                arr.len()
+            })
+            .unwrap_or(0);
+        // Stop if a page adds nothing, so a non-null `next` pointing at empty
+        // pages can't spin forever.
+        if added == 0 {
+            break;
         }
         next = s(&page, "next");
     }
@@ -1124,6 +1142,8 @@ fn amazon_re() -> &'static Regex {
 async fn get_text_browser(url: &str) -> Result<String, String> {
     reqwest::Client::builder()
         .user_agent(AMZ_BROWSER_UA)
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
         .build()
         .unwrap_or_default()
         .get(url)
