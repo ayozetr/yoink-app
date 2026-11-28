@@ -5183,9 +5183,12 @@ fn relative(iso: &str, lang: Lang) -> String {
         Lang::Ja => isolang::Language::Jpn,
         Lang::Ko => isolang::Language::Kor,
     };
-    let boxed = timeago::from_isolang(iso_lang)
+    let Some(boxed) = timeago::from_isolang(iso_lang)
         .or_else(|| timeago::from_isolang(isolang::Language::Eng))
-        .expect("English is always available");
+    else {
+        // Never panic the per-frame render loop — fall back to the raw date.
+        return iso.chars().take(10).collect();
+    };
     timeago::Formatter::with_language(boxed).convert(std::time::Duration::from_secs(secs))
 }
 
