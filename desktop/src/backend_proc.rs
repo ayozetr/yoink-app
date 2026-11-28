@@ -105,6 +105,11 @@ impl Backend {
                     Ok(g) => g,
                     Err(_) => break,
                 };
+                // Drop may have set shutdown (and killed the child) while we waited
+                // for the lock — re-check so we don't spawn an orphan after exit.
+                if sd.load(Ordering::Relaxed) {
+                    break;
+                }
                 if let Some(mut dead) = guard.take() {
                     let _ = dead.kill();
                     let _ = dead.wait(); // reap before replacing
