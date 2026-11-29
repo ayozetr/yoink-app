@@ -13,15 +13,30 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        ndk {
-            // Emulator (x86_64) + real devices (arm64-v8a).
-            abiFilters += listOf("x86_64", "arm64-v8a")
-        }
+        // ABIs are defined by the `splits` block below (abiFilters would conflict).
     }
 
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
+        }
+    }
+
+    // One APK per ABI (~half the size each) for sideload/GitHub-release
+    // distribution, instead of a single fat APK carrying every ABI.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("x86_64", "arm64-v8a")
+            isUniversalApk = false
+        }
+    }
+
+    // extractNativeLibs=true in the manifest pairs with legacy jniLib packaging.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
