@@ -6096,6 +6096,14 @@ dependencies = [
  "tray-icon",
  "windows-sys 0.59.0",
  "winresource",
+ "yoink-ui",
+]
+
+[[package]]
+name = "yoink-ui"
+version = "0.1.0"
+dependencies = [
+ "egui",
 ]
 
 [[package]]

@@ -12,6 +12,9 @@ name = "yoink-desktop"
 path = "src/main.rs"
 
 [dependencies]
+# Shared design system / UI pieces (same crate the Android app uses), so the
+# "Flat Minimal" theme lives in one place instead of being copied per platform.
+yoink-ui = { path = "../yoink-ui" }
 eframe = "0.37.0"
 egui = "0.37.0"
 egui_extras = { version = "0.37.0", features = ["all_loaders"] }
