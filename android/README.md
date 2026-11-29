@@ -61,7 +61,10 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       done — bottom nav (Inicio/Cola/Historial/Ajustes, Registro inside Ajustes),
       Inicio with Vídeo/Audio + quality/container/format + switches + Descargar,
       live Cola, Ajustes with a working theme toggle, and system-bar insets. Still
-      to do: i18n (14 langs), real history/queue data.
+      to do: i18n (14 langs), structured per-item queue data.
+- [x] Real download history: finished downloads are persisted as JSON in the
+      app's files dir and listed in the Historial tab (newest first), surviving
+      relaunches (DownloadEngine::history + the Kotlin History object).
 - [x] "Compartir a Yoink" share intent: an ACTION_SEND / text/plain target
       (singleTop MainActivity) extracts the shared URL and opens Inicio with it
       prefilled, for both a cold-start share and a share while Yoink is running.
