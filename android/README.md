@@ -57,7 +57,12 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       Python 3.11+, required by current yt-dlp; 0.16.0 shipped Python 3.8) and call
       `YoutubeDL.updateYoutubeDL(NIGHTLY)` on first run. Verified downloading a real
       YouTube video to `Download/Yoink/` with live % progress streamed into the UI.
-- [ ] Port Yoink's real UI (screens / i18n) into `yoink-ui`, adapted to touch
+- [~] Port Yoink's real UI into `yoink-ui`, adapted to touch: the mobile shell is
+      done — bottom nav (Inicio/Cola/Historial/Ajustes, Registro inside Ajustes),
+      Inicio with Vídeo/Audio + quality/container/format + switches + Descargar,
+      live Cola, Ajustes with a working theme toggle, and system-bar insets. Still
+      to do: real metadata card + thumbnail on Inicio, i18n (14 langs), real
+      history/queue data, the "Compartir a Yoink" share intent.
 - [~] Have the desktop app adopt `yoink-ui` too (single-source the UI): the
       **theme** (palette + egui style mapping) is now shared — `desktop/src/theme.rs`
       is a thin shim over `yoink_ui::theme`. Still to share: the screens themselves.
