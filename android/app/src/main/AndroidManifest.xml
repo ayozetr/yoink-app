@@ -2,12 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Yoink writes downloads to the shared Download/ folder. Android 11+ needs
+         All-files access; older versions use legacy external storage. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <application
         android:name=".App"
         android:label="Yoink"
         android:hasCode="true"
         android:extractNativeLibs="true"
+        android:requestLegacyExternalStorage="true"
         android:allowBackup="false">
 
         <!-- egui runs in a NativeActivity; MainActivity is a thin subclass that
