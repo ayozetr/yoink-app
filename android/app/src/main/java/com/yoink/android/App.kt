@@ -21,6 +21,12 @@ class App : Application() {
             try {
                 YoutubeDL.getInstance().init(this)
                 FFmpeg.getInstance().init(this)
+                // The yt-dlp bundled in the AAR is outdated vs YouTube, so pull a
+                // fresh one on startup (nightly tracks YouTube changes fastest).
+                Engine.report(0, "actualizando yt-dlp…")
+                val status = YoutubeDL.getInstance()
+                    .updateYoutubeDL(this, YoutubeDL.UpdateChannel.NIGHTLY)
+                Engine.report(0, "yt-dlp: $status")
                 Engine.ready = true
                 Engine.report(0, "motor listo (yt-dlp + ffmpeg)")
             } catch (e: Exception) {

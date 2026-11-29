@@ -53,9 +53,10 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
 - [x] End-to-end pipeline proven on the emulator: the shared egui screen renders with
       Yoink's theme, and tap → JNI → `Engine.startDownload` → youtubedl-android runs
       yt-dlp, whose live output streams back through `nativeProgress` into the UI
-- [ ] Real download still blocked: the yt-dlp bundled in youtubedl-android 0.16.0 is
-      outdated vs YouTube ("Requested format is not available") → call
-      `YoutubeDL.updateYoutubeDL()` on first run to pull the latest yt-dlp
+- [x] Real end-to-end download works: bumped youtubedl-android to 0.18.1 (bundles
+      Python 3.11+, required by current yt-dlp; 0.16.0 shipped Python 3.8) and call
+      `YoutubeDL.updateYoutubeDL(NIGHTLY)` on first run. Verified downloading a real
+      YouTube video to `Download/Yoink/` with live % progress streamed into the UI.
 - [ ] Port Yoink's real UI (screens / i18n) into `yoink-ui`, adapted to touch
 - [ ] Have the desktop app adopt `yoink-ui` too (single-source the UI)
 - [ ] Reuse `yoink-core` (matching, autotag, VR, nfo) as a Rust lib for post-processing
