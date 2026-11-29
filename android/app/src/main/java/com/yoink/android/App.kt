@@ -13,6 +13,10 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = this
+        // NativeActivity dlopen()s the lib for its native entry point, which does
+        // NOT run JNI_OnLoad. Load it here via System.loadLibrary so JNI_OnLoad
+        // runs and the Rust side caches the JVM + the Engine class for callbacks.
+        System.loadLibrary("yoink_android")
         Thread {
             try {
                 YoutubeDL.getInstance().init(this)

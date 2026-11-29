@@ -35,7 +35,7 @@ impl YoinkApp {
             );
         });
         ui.add_space(8.0);
-        if ui.button("⬇  Descargar").clicked() && !self.url.trim().is_empty() {
+        if ui.button("Descargar").clicked() && !self.url.trim().is_empty() {
             engine.start_download(self.url.trim());
         }
 

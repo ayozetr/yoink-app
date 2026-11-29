@@ -48,11 +48,19 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
 ## Status / TODO
 
 - [x] Scaffold: egui UI, JNI bridge, youtubedl-android wiring, Gradle + cargo build glue
-- [ ] Gradle wrapper committed + first full `assembleDebug` on this machine
-- [ ] Real on-device download verified end to end
-- [ ] Port Yoink's real UI (theme.rs / i18n.rs / screens), adapted to touch
+- [x] Shared `yoink-ui` crate (design tokens + engine trait + screen), reused by Android
+- [x] Gradle wrapper + first full `assembleDebug` → 65 MB debug APK (x86_64 + arm64-v8a)
+- [x] End-to-end pipeline proven on the emulator: the shared egui screen renders with
+      Yoink's theme, and tap → JNI → `Engine.startDownload` → youtubedl-android runs
+      yt-dlp, whose live output streams back through `nativeProgress` into the UI
+- [ ] Real download still blocked: the yt-dlp bundled in youtubedl-android 0.16.0 is
+      outdated vs YouTube ("Requested format is not available") → call
+      `YoutubeDL.updateYoutubeDL()` on first run to pull the latest yt-dlp
+- [ ] Port Yoink's real UI (screens / i18n) into `yoink-ui`, adapted to touch
+- [ ] Have the desktop app adopt `yoink-ui` too (single-source the UI)
 - [ ] Reuse `yoink-core` (matching, autotag, VR, nfo) as a Rust lib for post-processing
 - [ ] SAF / scoped storage for the Downloads folder
 - [ ] APK self-update from GitHub releases + minisign verification
 - [ ] PO-token handling (check whether youtubedl-android already covers it)
 - [ ] Switch NativeActivity → GameActivity for better lifecycle/IME
+- [ ] Per-ABI APK split (halves the ~65 MB) + `useLegacyPackaging`/strip tuning

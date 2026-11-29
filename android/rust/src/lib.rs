@@ -133,13 +133,12 @@ impl eframe::App for AndroidApp {
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
-    use winit::platform::android::EventLoopBuilderExtAndroid;
-
     log::info!("android_main: arrancando eframe");
+    // eframe 0.37 takes the AndroidApp via its own `android_app` field (it calls
+    // winit's `with_android_app` internally); passing it through
+    // `event_loop_builder` leaves `android_app` None and run_native errors out.
     let options = eframe::NativeOptions {
-        event_loop_builder: Some(Box::new(move |builder| {
-            builder.with_android_app(app);
-        })),
+        android_app: Some(app),
         ..Default::default()
     };
     let _ = eframe::run_native(
