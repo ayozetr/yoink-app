@@ -68,6 +68,9 @@ pub struct YoinkApp {
     /// The last URL we asked the engine to analyze, so each distinct link is
     /// analyzed once rather than on every keystroke.
     last_analyzed: String,
+    /// The preferences blob last persisted, so we only re-save when something
+    /// actually changed.
+    prefs_snapshot: String,
     /// Display family for headings, so a theme toggle can re-apply the style.
     /// Desktop passes Gloock; mobile passes its own (Proportional for now).
     heading_family: FontFamily,
@@ -97,6 +100,7 @@ impl Default for YoinkApp {
             thumbnail: None,
             analyzing: false,
             last_analyzed: String::new(),
+            prefs_snapshot: String::new(),
             heading_family: FontFamily::Proportional,
         }
     }
@@ -112,6 +116,63 @@ impl YoinkApp {
         }
     }
 
+    /// Encode the persistable preferences as a stable U+001F-delimited blob.
+    fn prefs_blob(&self) -> String {
+        let b = |v: bool| if v { "1" } else { "0" };
+        [
+            b(self.dark).to_string(),
+            b(self.kind == Kind::Audio).to_string(),
+            self.video_quality.clone(),
+            self.container.clone(),
+            self.audio_format.clone(),
+            self.audio_bitrate.clone(),
+            b(self.embed_subs).to_string(),
+            b(self.embed_chapters).to_string(),
+            b(self.normalize_audio).to_string(),
+            b(self.music_folders).to_string(),
+            b(self.fetch_lyrics).to_string(),
+            b(self.check_updates).to_string(),
+        ]
+        .join("\u{1f}")
+    }
+
+    /// Apply a blob produced by [`Self::prefs_blob`]. Missing/short fields keep
+    /// their current value, so a format change never corrupts state.
+    fn apply_prefs(&mut self, ctx: &egui::Context, blob: &str) {
+        let f: Vec<&str> = blob.split('\u{1f}').collect();
+        let get = |i: usize| f.get(i).copied().unwrap_or("");
+        let bool_at = |i: usize, cur: bool| match get(i) {
+            "1" => true,
+            "0" => false,
+            _ => cur,
+        };
+        self.dark = bool_at(0, self.dark);
+        self.kind = match get(1) {
+            "1" => Kind::Audio,
+            "0" => Kind::Video,
+            _ => self.kind,
+        };
+        if !get(2).is_empty() {
+            self.video_quality = get(2).to_string();
+        }
+        if !get(3).is_empty() {
+            self.container = get(3).to_string();
+        }
+        if !get(4).is_empty() {
+            self.audio_format = get(4).to_string();
+        }
+        if !get(5).is_empty() {
+            self.audio_bitrate = get(5).to_string();
+        }
+        self.embed_subs = bool_at(6, self.embed_subs);
+        self.embed_chapters = bool_at(7, self.embed_chapters);
+        self.normalize_audio = bool_at(8, self.normalize_audio);
+        self.music_folders = bool_at(9, self.music_folders);
+        self.fetch_lyrics = bool_at(10, self.fetch_lyrics);
+        self.check_updates = bool_at(11, self.check_updates);
+        crate::theme::apply(ctx, self.dark, self.heading_family.clone());
+    }
+
     /// Jump to Inicio with a URL handed in from outside the UI — the Android
     /// "Compartir a Yoink" share intent today, and the desktop `yoink://`
     /// deep-link / "Send to Yoink" extension later. It only prefills the field
@@ -125,6 +186,18 @@ impl YoinkApp {
     /// Render one frame into the root `Ui` that eframe 0.37 hands to
     /// `eframe::App::ui`. Platform-agnostic: desktop and Android both call this.
     pub fn ui(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        // Restore persisted preferences once (platform-pushed), then persist on
+        // any later change — the snapshot makes this a no-op most frames.
+        if let Some(blob) = engine.take_prefs() {
+            self.apply_prefs(ui.ctx(), &blob);
+            self.prefs_snapshot = self.prefs_blob();
+        }
+        let prefs = self.prefs_blob();
+        if prefs != self.prefs_snapshot {
+            engine.save_prefs(&prefs);
+            self.prefs_snapshot = prefs;
+        }
+
         let accent = ui.visuals().hyperlink_color;
         let dim = ui.visuals().weak_text_color();
 

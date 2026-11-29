@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Ayoze Torres
 package com.yoink.android
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Environment
@@ -51,6 +52,21 @@ object Engine {
     // records, U+001F between fields), for the Historial tab.
     @JvmStatic
     external fun nativeHistory(data: String)
+
+    // Hands the Rust UI the saved preferences blob at startup to restore state.
+    @JvmStatic
+    external fun nativePrefs(data: String)
+
+    // Called from Rust when a preference changes; persist the opaque blob.
+    @JvmStatic
+    fun savePrefs(blob: String) {
+        try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                .edit().putString("prefs", blob).apply()
+        } catch (t: Throwable) {
+            Log.e("yoink", "savePrefs failed", t)
+        }
+    }
 
     // Convenience so Kotlin-side events also surface in the UI.
     fun report(pct: Int, line: String) {

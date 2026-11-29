@@ -43,6 +43,8 @@ static THUMB: Mutex<Option<(u32, u32, Vec<u8>)>> = Mutex::new(None);
 /// The finished-download history, newest first, pushed whole from Kotlin on
 /// startup and after each completion; the UI clones it for the Historial tab.
 static HISTORY: Mutex<Vec<HistoryEntry>> = Mutex::new(Vec::new());
+/// Saved preferences pushed from Kotlin at startup, consumed once by the UI.
+static PENDING_PREFS: Mutex<Option<String>> = Mutex::new(None);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -76,6 +78,12 @@ impl DownloadEngine for JniEngine {
     }
     fn history(&self) -> Vec<HistoryEntry> {
         HISTORY.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+    fn take_prefs(&self) -> Option<String> {
+        PENDING_PREFS.lock().ok().and_then(|mut g| g.take())
+    }
+    fn save_prefs(&self, blob: &str) {
+        call_engine_string(blob, "savePrefs");
     }
 }
 
@@ -264,6 +272,26 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
     }
 }
 
+/// Called from Kotlin at startup with the saved preferences blob; the UI
+/// consumes it once to restore its state.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativePrefs<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    data: JString<'l>,
+) {
+    let text: String = match env.get_string(&data) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    if let Ok(mut p) = PENDING_PREFS.lock() {
+        *p = Some(text);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
 /// Call a `static void Engine.<method>(String)` with `url`. Runs on the egui
 /// thread; used for both `startDownload` and `requestInfo`.
 fn call_engine_string(url: &str, method: &str) {
@@ -349,6 +377,13 @@ struct AndroidApp {
 }
 
 impl eframe::App for AndroidApp {
+    /// Paint the window behind the UI with the theme's own background, so the
+    /// central area (outside the panels) follows light/dark instead of staying
+    /// on eframe's fixed dark clear colour.
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Inset the chrome out from under the system bars, using the heights
         // Kotlin pushed (pixels) and egui's current points-per-pixel.

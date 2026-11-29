@@ -78,4 +78,15 @@ pub trait DownloadEngine {
     fn history(&self) -> Vec<HistoryEntry> {
         Vec::new()
     }
+
+    /// Consume a saved preferences blob pushed by the platform at startup, to
+    /// restore across launches. Opaque to the engine; the UI encodes/decodes it.
+    /// Default: never any (nothing persisted).
+    fn take_prefs(&self) -> Option<String> {
+        None
+    }
+
+    /// Persist the current preferences blob (fired only when it changes).
+    /// Default: no-op (that platform doesn't persist UI prefs here).
+    fn save_prefs(&self, _blob: &str) {}
 }
