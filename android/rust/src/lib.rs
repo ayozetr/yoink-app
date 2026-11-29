@@ -12,7 +12,7 @@ use jni::objects::{GlobalRef, JByteArray, JClass, JString, JValue};
 use jni::sys::{jboolean, jint, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
-use yoink_ui::{theme, DownloadEngine, VideoInfo, YoinkApp};
+use yoink_ui::{theme, DownloadEngine, DownloadRequest, VideoInfo, YoinkApp};
 
 /// Cached JVM and a global ref to the Kotlin `Engine` class, captured in
 /// `JNI_OnLoad` (the one place `FindClass` resolves app classes correctly).
@@ -56,8 +56,8 @@ fn push_progress(line: String) {
 struct JniEngine;
 
 impl DownloadEngine for JniEngine {
-    fn start_download(&self, url: &str) {
-        call_engine_string(url, "startDownload");
+    fn start_download(&self, req: &DownloadRequest) {
+        trigger_download(req);
     }
     fn progress_lines(&self) -> Vec<String> {
         PROGRESS.lock().map(|v| v.clone()).unwrap_or_default()
@@ -255,6 +255,52 @@ fn call_engine_string(url: &str, method: &str) {
     );
     if res.is_err() {
         push_progress(format!("[ERR] fallo al invocar Engine.{method}"));
+    }
+}
+
+/// Ask the Kotlin engine to start a download honouring the chosen options
+/// (`Engine.startDownload(url, audioOnly, quality, container, audioFormat,
+/// audioBitrate, embedSubs, embedChapters)`). Runs on the egui thread.
+fn trigger_download(req: &DownloadRequest) {
+    let (Some(vm), Some(engine)) = (JVM.get(), ENGINE_CLASS.get()) else {
+        push_progress("[ERR] JNI no inicializado (JNI_OnLoad)".into());
+        return;
+    };
+    let mut env = match vm.attach_current_thread() {
+        Ok(e) => e,
+        Err(_) => {
+            push_progress("[ERR] no pude adjuntar el hilo a la JVM".into());
+            return;
+        }
+    };
+    let (Ok(url), Ok(quality), Ok(container), Ok(afmt), Ok(abr)) = (
+        env.new_string(req.url),
+        env.new_string(req.video_quality),
+        env.new_string(req.container),
+        env.new_string(req.audio_format),
+        env.new_string(req.audio_bitrate),
+    ) else {
+        return;
+    };
+    // SAFETY: the global ref holds a valid jclass for the app's Engine class.
+    let class = unsafe { JClass::from_raw(engine.as_raw()) };
+    let res = env.call_static_method(
+        &class,
+        "startDownload",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZ)V",
+        &[
+            JValue::Object(&url),
+            JValue::Bool(req.audio_only as jboolean),
+            JValue::Object(&quality),
+            JValue::Object(&container),
+            JValue::Object(&afmt),
+            JValue::Object(&abr),
+            JValue::Bool(req.embed_subs as jboolean),
+            JValue::Bool(req.embed_chapters as jboolean),
+        ],
+    );
+    if res.is_err() {
+        push_progress("[ERR] fallo al invocar Engine.startDownload".into());
     }
 }
 

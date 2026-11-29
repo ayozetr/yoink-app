@@ -10,4 +10,4 @@ pub mod engine;
 pub mod theme;
 
 pub use app::YoinkApp;
-pub use engine::{DownloadEngine, VideoInfo};
+pub use engine::{DownloadEngine, DownloadRequest, VideoInfo};

@@ -17,11 +17,30 @@ pub struct VideoInfo {
     pub duration: String,
 }
 
+/// What the user chose on Inicio, handed to the engine so the download actually
+/// honours it (quality, container, audio format…) instead of a fixed preset.
+/// Borrows the UI's strings; it only lives for the duration of the call.
+pub struct DownloadRequest<'a> {
+    pub url: &'a str,
+    /// Audio-only extraction vs. a muxed video download.
+    pub audio_only: bool,
+    /// Video height label as shown in the UI: "1080p", "2160p 4K", "Mejor"…
+    pub video_quality: &'a str,
+    /// Muxed container for video: "mp4", "mkv", "webm".
+    pub container: &'a str,
+    /// Audio codec for audio-only: "mp3", "m4a", "opus", "flac", "wav".
+    pub audio_format: &'a str,
+    /// Audio bitrate label: "320 kbps", "192 kbps"…
+    pub audio_bitrate: &'a str,
+    pub embed_subs: bool,
+    pub embed_chapters: bool,
+}
+
 /// A platform's download engine, as the shared UI sees it.
 pub trait DownloadEngine {
-    /// Begin downloading `url`. Must not block the UI thread; progress is
+    /// Begin a download for `req`. Must not block the UI thread; progress is
     /// surfaced separately via [`DownloadEngine::progress_lines`].
-    fn start_download(&self, url: &str);
+    fn start_download(&self, req: &DownloadRequest);
 
     /// The current progress log, oldest line first. Called every frame while a
     /// download runs, so implementations should make this cheap.

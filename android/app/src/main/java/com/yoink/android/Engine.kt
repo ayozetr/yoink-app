@@ -142,11 +142,21 @@ object Engine {
         }
     }
 
-    // Called from Rust when the user taps "Descargar".
+    // Called from Rust when the user taps "Descargar", carrying the chosen
+    // options. Translates them into the yt-dlp request.
     @JvmStatic
-    fun startDownload(url: String) {
+    fun startDownload(
+        url: String,
+        audioOnly: Boolean,
+        quality: String,
+        container: String,
+        audioFormat: String,
+        audioBitrate: String,
+        embedSubs: Boolean,
+        embedChapters: Boolean,
+    ) {
         io.execute {
-            if (!ready) {
+            if (!waitUntilReady()) {
                 report(-1, "el motor aún no está listo, prueba en unos segundos")
                 return@execute
             }
@@ -158,7 +168,31 @@ object Engine {
                 dir.mkdirs()
                 val req = YoutubeDLRequest(url)
                 req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
-                req.addOption("-f", "best")
+                if (audioOnly) {
+                    req.addOption("-x")
+                    req.addOption("--audio-format", audioFormat)
+                    // "320 kbps" -> "320K"
+                    val kbps = audioBitrate.filter { it.isDigit() }
+                    if (kbps.isNotEmpty()) req.addOption("--audio-quality", kbps + "K")
+                } else {
+                    // "1080p" -> 1080; "Mejor" / anything non-numeric -> best.
+                    val h = quality.takeWhile { it.isDigit() }
+                    req.addOption(
+                        "-f",
+                        if (h.isEmpty()) "bv*+ba/b" else "bv*[height<=$h]+ba/b[height<=$h]/b",
+                    )
+                    req.addOption("--merge-output-format", container)
+                    if (embedSubs) {
+                        req.addOption("--write-subs")
+                        req.addOption("--embed-subs")
+                    }
+                    if (embedChapters) req.addOption("--embed-chapters")
+                }
+                Log.i(
+                    "yoink",
+                    "yt-dlp: " + if (audioOnly) "audio $audioFormat $audioBitrate"
+                    else "video $quality $container subs=$embedSubs chapters=$embedChapters",
+                )
                 report(0, "iniciando: $url")
                 YoutubeDL.getInstance().execute(req) { progress, _, line ->
                     val pct = progress.toInt()

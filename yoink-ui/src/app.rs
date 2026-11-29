@@ -10,7 +10,7 @@
 //! matching the agreed mockup. The real data wiring (history, queue, settings
 //! persistence) lands on top of this as the engine grows.
 
-use crate::engine::{DownloadEngine, VideoInfo};
+use crate::engine::{DownloadEngine, DownloadRequest, VideoInfo};
 use egui::{Color32, FontFamily, RichText, Sense};
 use std::time::Duration;
 
@@ -331,24 +331,35 @@ impl YoinkApp {
         ui.add_space(16.0);
         let accent = ui.visuals().hyperlink_color;
         let full = egui::vec2(ui.available_width(), 44.0);
-        if ui
+        let download = ui
             .add_sized(
                 full,
                 egui::Button::new(RichText::new("Descargar").color(Color32::WHITE).strong())
                     .fill(accent),
             )
-            .clicked()
-        {
-            engine.start_download(self.url.trim());
+            .clicked();
+        ui.add_space(8.0);
+        let enqueue = ui
+            .add_sized(egui::vec2(ui.available_width(), 42.0), egui::Button::new("Añadir a la cola"))
+            .clicked();
+        if download || enqueue {
+            let req = self.download_request();
+            engine.start_download(&req);
             self.tab = Tab::Cola;
         }
-        ui.add_space(8.0);
-        if ui
-            .add_sized(egui::vec2(ui.available_width(), 42.0), egui::Button::new("Añadir a la cola"))
-            .clicked()
-        {
-            engine.start_download(self.url.trim());
-            self.tab = Tab::Cola;
+    }
+
+    /// The current URL + the chosen options, as the engine's download request.
+    fn download_request(&self) -> DownloadRequest<'_> {
+        DownloadRequest {
+            url: self.url.trim(),
+            audio_only: self.kind == Kind::Audio,
+            video_quality: &self.video_quality,
+            container: &self.container,
+            audio_format: &self.audio_format,
+            audio_bitrate: &self.audio_bitrate,
+            embed_subs: self.embed_subs,
+            embed_chapters: self.embed_chapters,
         }
     }
 
