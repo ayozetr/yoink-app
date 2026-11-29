@@ -57,11 +57,15 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       Python 3.11+, required by current yt-dlp; 0.16.0 shipped Python 3.8) and call
       `YoutubeDL.updateYoutubeDL(NIGHTLY)` on first run. Verified downloading a real
       YouTube video to `Download/Yoink/` with live % progress streamed into the UI.
-- [~] Port Yoink's real UI into `yoink-ui`, adapted to touch: the mobile shell is
-      done — bottom nav (Inicio/Cola/Historial/Ajustes, Registro inside Ajustes),
-      Inicio with Vídeo/Audio + quality/container/format + switches + Descargar,
-      live Cola, Ajustes with a working theme toggle, and system-bar insets. Still
-      to do: structured per-item queue data.
+- [x] Port Yoink's real UI into `yoink-ui`, adapted to touch: bottom nav
+      (Inicio/Cola/Historial/Ajustes, Registro inside Ajustes), Inicio with
+      Vídeo/Audio + quality/container/format + switches + Descargar, the Cola with
+      a card + progress bar per download, Ajustes with a working theme toggle, and
+      system-bar insets.
+- [x] Storage: request All-files access (MANAGE_EXTERNAL_STORAGE on Android 11+,
+      legacy WRITE_EXTERNAL_STORAGE below) so downloads save to Download/Yoink. A
+      SAF folder-picker to let the user choose the location is a possible later
+      enhancement.
 - [x] i18n (14 languages): the translations are single-sourced in `yoink-ui`
       (i18n.rs moved there; desktop re-exports it), the mobile UI renders through
       `tl(lang, key)`, Ajustes has a language picker, the choice persists, and the
@@ -83,14 +87,13 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       (DownloadEngine::request_info/take_info) and its thumbnail + title + uploader
       · duration shown above the options. The thumbnail is downloaded and decoded
       in Kotlin (BitmapFactory) and uploaded as an egui texture
-      (DownloadEngine::take_thumbnail). (Heads up: youtubedl's x86_64 libpython
-      can't link libandroid-support.so, so getInfo and downloads both fail on an
-      x86_64 emulator — arm64 devices are fine.)
+      (DownloadEngine::take_thumbnail).
 - [~] Have the desktop app adopt `yoink-ui` too (single-source the UI): the
       **theme** (palette + egui style mapping) is now shared — `desktop/src/theme.rs`
       is a thin shim over `yoink_ui::theme`. Still to share: the screens themselves.
 - [ ] Reuse `yoink-core` (matching, autotag, VR, nfo) as a Rust lib for post-processing
-- [ ] SAF / scoped storage for the Downloads folder
+- [ ] SAF folder-picker so the user can choose the download location (All-files
+      access to Download/Yoink already works)
 - [ ] APK self-update from GitHub releases + minisign verification
 - [ ] PO-token handling (check whether youtubedl-android already covers it)
 - [ ] Switch NativeActivity → GameActivity for better lifecycle/IME
