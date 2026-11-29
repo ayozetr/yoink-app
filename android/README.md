@@ -61,16 +61,17 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       done — bottom nav (Inicio/Cola/Historial/Ajustes, Registro inside Ajustes),
       Inicio with Vídeo/Audio + quality/container/format + switches + Descargar,
       live Cola, Ajustes with a working theme toggle, and system-bar insets. Still
-      to do: thumbnail on the metadata card, i18n (14 langs), real history/queue
-      data.
+      to do: i18n (14 langs), real history/queue data.
 - [x] "Compartir a Yoink" share intent: an ACTION_SEND / text/plain target
       (singleTop MainActivity) extracts the shared URL and opens Inicio with it
       prefilled, for both a cold-start share and a share while Yoink is running.
 - [x] Metadata card on Inicio: a link is analyzed via youtubedl-android getInfo
-      (DownloadEngine::request_info/take_info) and its title + uploader · duration
-      shown above the options. Thumbnail is a later pass. (Heads up: youtubedl's
-      x86_64 libpython can't link libandroid-support.so, so getInfo and downloads
-      both fail on an x86_64 emulator — arm64 devices are fine.)
+      (DownloadEngine::request_info/take_info) and its thumbnail + title + uploader
+      · duration shown above the options. The thumbnail is downloaded and decoded
+      in Kotlin (BitmapFactory) and uploaded as an egui texture
+      (DownloadEngine::take_thumbnail). (Heads up: youtubedl's x86_64 libpython
+      can't link libandroid-support.so, so getInfo and downloads both fail on an
+      x86_64 emulator — arm64 devices are fine.)
 - [~] Have the desktop app adopt `yoink-ui` too (single-source the UI): the
       **theme** (palette + egui style mapping) is now shared — `desktop/src/theme.rs`
       is a thin shim over `yoink_ui::theme`. Still to share: the screens themselves.
