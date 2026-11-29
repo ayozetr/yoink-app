@@ -49,6 +49,12 @@ pub struct YoinkApp {
     pub music_folders: bool,
     pub fetch_lyrics: bool,
     pub check_updates: bool,
+    /// System-bar insets in points, set by the platform wrapper each frame (the
+    /// status bar at the top, the gesture/navigation bar at the bottom). Android
+    /// fills these from its content rect; desktop and web leave them at 0. Added
+    /// to egui's own `safe_area_insets` (which only cover iOS today).
+    pub safe_top: f32,
+    pub safe_bottom: f32,
     /// Display family for headings, so a theme toggle can re-apply the style.
     /// Desktop passes Gloock; mobile passes its own (Proportional for now).
     heading_family: FontFamily,
@@ -71,6 +77,8 @@ impl Default for YoinkApp {
             music_folders: true,
             fetch_lyrics: true,
             check_updates: true,
+            safe_top: 0.0,
+            safe_bottom: 0.0,
             heading_family: FontFamily::Proportional,
         }
     }
@@ -92,11 +100,17 @@ impl YoinkApp {
         let accent = ui.visuals().hyperlink_color;
         let dim = ui.visuals().weak_text_color();
 
+        // On an edge-to-edge platform (Android 15+ targetSdk 35 draws under the
+        // status/navigation bars), keep our chrome clear of them. Zero on desktop.
+        let insets = ui.ctx().input(|i| i.safe_area_insets()).0;
+        let pad_top = insets.top.max(self.safe_top);
+        let pad_bottom = insets.bottom.max(self.safe_bottom);
+
         // Top bar: the current screen's title in the display face.
         egui::Panel::top("yoink_top")
             .show_separator_line(false)
             .show(ui, |ui| {
-                ui.add_space(6.0);
+                ui.add_space(6.0 + pad_top);
                 ui.horizontal(|ui| {
                     ui.add_space(2.0);
                     ui.heading(match self.tab {
@@ -135,7 +149,7 @@ impl YoinkApp {
                 }
             });
             self.tab = next;
-            ui.add_space(6.0);
+            ui.add_space(6.0 + pad_bottom);
         });
 
         // Central content for the active tab.

@@ -21,6 +21,11 @@ object Engine {
     @JvmStatic
     external fun nativeProgress(pct: Int, line: String)
 
+    // Hands the Rust UI the system-bar heights (px) so it can inset its chrome
+    // out from under the status/navigation bars (see App.onCreate).
+    @JvmStatic
+    external fun nativeInsets(statusPx: Int, navPx: Int)
+
     // Convenience so Kotlin-side events also surface in the UI.
     fun report(pct: Int, line: String) {
         try {

@@ -1,0 +1,5 @@
+/target
+# Library crate — the lockfile is only produced when building yoink-ui on its
+# own (e.g. for cargo clippy); the real builds resolve through the desktop and
+# Android crates' own lockfiles.
+Cargo.lock

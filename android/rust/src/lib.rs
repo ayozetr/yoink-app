@@ -20,6 +20,12 @@ static JVM: OnceLock<JavaVM> = OnceLock::new();
 static ENGINE_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 /// Progress lines pushed by `nativeProgress`, read by the UI each frame.
 static PROGRESS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// System-bar heights in pixels (status bar, navigation bar), pushed once from
+/// Kotlin. A NativeActivity surface fills the whole window and, under Android's
+/// forced edge-to-edge, `content_rect` reports no insets, so Kotlin reads the
+/// bar heights from resources and hands them here; the UI insets its chrome out
+/// from under them.
+static INSETS_PX: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -87,6 +93,19 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeProgress<'l>(
     push_progress(format!("[{tag}] {text}"));
 }
 
+/// Called once from Kotlin with the status-bar and navigation-bar heights (px).
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeInsets(
+    _env: JNIEnv,
+    _class: JClass,
+    status_px: jint,
+    nav_px: jint,
+) {
+    if let Ok(mut i) = INSETS_PX.lock() {
+        *i = (status_px.max(0) as f32, nav_px.max(0) as f32);
+    }
+}
+
 /// Ask the Kotlin engine to start a download. Runs on the egui thread.
 fn trigger_download(url: &str) {
     let (Some(vm), Some(engine)) = (JVM.get(), ENGINE_CLASS.get()) else {
@@ -126,6 +145,13 @@ struct AndroidApp {
 
 impl eframe::App for AndroidApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Inset the chrome out from under the system bars, using the heights
+        // Kotlin pushed (pixels) and egui's current points-per-pixel.
+        let ppp = ui.ctx().pixels_per_point().max(0.1);
+        if let Ok(g) = INSETS_PX.lock() {
+            self.screen.safe_top = g.0 / ppp;
+            self.screen.safe_bottom = g.1 / ppp;
+        }
         self.screen.ui(ui, &self.engine);
     }
 }

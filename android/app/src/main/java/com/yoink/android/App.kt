@@ -17,6 +17,11 @@ class App : Application() {
         // NOT run JNI_OnLoad. Load it here via System.loadLibrary so JNI_OnLoad
         // runs and the Rust side caches the JVM + the Engine class for callbacks.
         System.loadLibrary("yoink_android")
+        // Hand the native UI the system-bar heights so it insets its chrome out
+        // from under them (a NativeActivity surface fills the whole window, and
+        // Android's forced edge-to-edge reports no content-rect insets). Reading
+        // the framework dimens is the portable way to get these without a window.
+        Engine.nativeInsets(barHeightPx("status_bar_height"), barHeightPx("navigation_bar_height"))
         Thread {
             try {
                 YoutubeDL.getInstance().init(this)
@@ -34,6 +39,13 @@ class App : Application() {
                 Engine.report(-1, "init motor falló: ${e.message}")
             }
         }.start()
+    }
+
+    // The height (px) of a framework system bar, from its platform dimen
+    // resource, or 0 if the device doesn't define it.
+    private fun barHeightPx(resName: String): Int {
+        val id = resources.getIdentifier(resName, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
     companion object {
