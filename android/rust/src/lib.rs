@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Ayoze Torres
 //
-// Yoink Android skeleton. The egui UI (this crate) renders the app and, on
-// "Descargar", calls up into the Kotlin `Engine.startDownload(url)` via JNI.
-// `Engine` runs youtubedl-android off-thread and streams progress back down
-// into `nativeProgress`, which this crate shows in the UI. This wires together
-// the two things proved in isolation: egui-on-Android and the JNI progress loop.
+// Android entry point + platform glue. The UI itself now lives in the shared
+// `yoink-ui` crate; this file only provides the Android-specific `eframe::App`
+// wrapper and the JNI bridge to the Kotlin `Engine` (youtubedl-android):
+//   UI "Descargar" -> JniEngine::start_download -> (JNI) Engine.startDownload
+//   Engine.nativeProgress -> (JNI) push into PROGRESS -> JniEngine::progress_lines -> UI
 
 use eframe::egui;
-use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
+use jni::objects::{GlobalRef, JClass, JString, JValue};
 use jni::sys::{jint, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use yoink_ui::{theme, DownloadEngine, YoinkApp};
 
 /// Cached JVM and a global ref to the Kotlin `Engine` class, captured in
 /// `JNI_OnLoad` (the one place `FindClass` resolves app classes correctly).
 static JVM: OnceLock<JavaVM> = OnceLock::new();
 static ENGINE_CLASS: OnceLock<GlobalRef> = OnceLock::new();
-/// Progress lines pushed by `nativeProgress`, drained by the egui frame.
+/// Progress lines pushed by `nativeProgress`, read by the UI each frame.
 static PROGRESS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn push_progress(line: String) {
@@ -31,8 +31,21 @@ fn push_progress(line: String) {
     }
 }
 
-/// Captured once by the JVM when the library loads. Running on the loader's
-/// (Java) thread, `find_class` sees the app class loader.
+/// The Android implementation of the shared UI's engine seam.
+#[derive(Default)]
+struct JniEngine;
+
+impl DownloadEngine for JniEngine {
+    fn start_download(&self, url: &str) {
+        trigger_download(url);
+    }
+    fn progress_lines(&self) -> Vec<String> {
+        PROGRESS.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+}
+
+/// Captured once when the library loads, on the loader's (Java) thread, where
+/// `find_class` sees the app class loader.
 #[no_mangle]
 pub unsafe extern "system" fn JNI_OnLoad(
     vm: *mut jni::sys::JavaVM,
@@ -104,50 +117,16 @@ fn trigger_download(url: &str) {
     }
 }
 
+/// Android `eframe::App` wrapper around the shared UI + the JNI engine.
 #[derive(Default)]
-struct YoinkApp {
-    url: String,
+struct AndroidApp {
+    screen: YoinkApp,
+    engine: JniEngine,
 }
 
-impl eframe::App for YoinkApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.add_space(40.0);
-            ui.heading("Yoink · Android (esqueleto)");
-            ui.label("egui (Rust) → youtubedl-android (Java) por JNI");
-            ui.separator();
-
-            ui.horizontal(|ui| {
-                ui.label("URL:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.url)
-                        .hint_text("https://…")
-                        .desired_width(f32::INFINITY),
-                );
-            });
-            ui.add_space(8.0);
-            if ui.button("⬇  Descargar").clicked() && !self.url.trim().is_empty() {
-                let url = self.url.trim().to_string();
-                push_progress(format!("[  0%] solicitado: {url}"));
-                trigger_download(&url);
-            }
-
-            ui.add_space(12.0);
-            ui.separator();
-            ui.label("Progreso (desde el motor):");
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    if let Ok(v) = PROGRESS.lock() {
-                        for line in v.iter() {
-                            ui.monospace(line);
-                        }
-                    }
-                });
-        });
-        // Poll the shared progress buffer while a download runs.
-        ctx.request_repaint_after(Duration::from_millis(200));
+impl eframe::App for AndroidApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.screen.ui(ui, &self.engine);
     }
 }
 
@@ -166,8 +145,9 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     let _ = eframe::run_native(
         "Yoink",
         options,
-        Box::new(|_cc| Ok(Box::new(YoinkApp {
-            url: String::new(),
-        }))),
+        Box::new(|cc| {
+            theme::apply(&cc.egui_ctx, true, egui::FontFamily::Proportional);
+            Ok(Box::new(AndroidApp::default()))
+        }),
     );
 }

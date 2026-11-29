@@ -1,0 +1,15 @@
+[package]
+name = "yoink-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Shared Yoink egui UI (design tokens, screens, engine abstraction) for desktop and mobile"
+license = "AGPL-3.0-or-later"
+
+[lib]
+name = "yoink_ui"
+
+[dependencies]
+# Only egui — stays eframe-agnostic so each platform brings its own eframe
+# features (desktop glow/x11, Android native-activity). Keep in lockstep with
+# the egui version the platform binaries use.
+egui = "0.37"
