@@ -47,6 +47,11 @@ object Engine {
     @JvmStatic
     external fun nativeThumbnail(width: Int, height: Int, pixels: ByteArray)
 
+    // Hands the Rust UI the whole download history, newest first (U+001E between
+    // records, U+001F between fields), for the Historial tab.
+    @JvmStatic
+    external fun nativeHistory(data: String)
+
     // Convenience so Kotlin-side events also surface in the UI.
     fun report(pct: Int, line: String) {
         try {
@@ -199,6 +204,9 @@ object Engine {
                     report(pct, if (line.isNullOrBlank()) "descargando…" else line)
                 }
                 report(100, "completado → ${dir.absolutePath}")
+                // Record it in the history (title = the file that just landed).
+                val newest = dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+                History.add(App.appContext, newest?.nameWithoutExtension ?: url)
             } catch (e: Exception) {
                 Log.e("yoink", "download failed", e)
                 report(-1, "error: ${e.message}")

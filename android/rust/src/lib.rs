@@ -12,7 +12,7 @@ use jni::objects::{GlobalRef, JByteArray, JClass, JString, JValue};
 use jni::sys::{jboolean, jint, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
-use yoink_ui::{theme, DownloadEngine, DownloadRequest, VideoInfo, YoinkApp};
+use yoink_ui::{theme, DownloadEngine, DownloadRequest, HistoryEntry, VideoInfo, YoinkApp};
 
 /// Cached JVM and a global ref to the Kotlin `Engine` class, captured in
 /// `JNI_OnLoad` (the one place `FindClass` resolves app classes correctly).
@@ -40,6 +40,9 @@ static INFO_RESULT: Mutex<Option<Result<VideoInfo, String>>> = Mutex::new(None);
 /// A decoded thumbnail pushed from Kotlin as `(width, height, rgba)`, read once
 /// by the UI to upload a texture. `None` once consumed or when none is pending.
 static THUMB: Mutex<Option<(u32, u32, Vec<u8>)>> = Mutex::new(None);
+/// The finished-download history, newest first, pushed whole from Kotlin on
+/// startup and after each completion; the UI clones it for the Historial tab.
+static HISTORY: Mutex<Vec<HistoryEntry>> = Mutex::new(Vec::new());
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -70,6 +73,9 @@ impl DownloadEngine for JniEngine {
     }
     fn take_thumbnail(&self) -> Option<(u32, u32, Vec<u8>)> {
         THUMB.lock().ok().and_then(|mut g| g.take())
+    }
+    fn history(&self) -> Vec<HistoryEntry> {
+        HISTORY.lock().map(|v| v.clone()).unwrap_or_default()
     }
 }
 
@@ -221,6 +227,37 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeThumbnail<'l>(
     }
     if let Ok(mut g) = THUMB.lock() {
         *g = Some((w, h, bytes));
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin with the whole download history, newest first: records
+/// separated by U+001E, each one `title U+001F subtitle`.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    data: JString<'l>,
+) {
+    let text: String = match env.get_string(&data) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let entries: Vec<HistoryEntry> = text
+        .split('\u{1e}')
+        .filter(|r| !r.is_empty())
+        .map(|rec| {
+            let mut f = rec.split('\u{1f}');
+            HistoryEntry {
+                title: f.next().unwrap_or("").to_string(),
+                subtitle: f.next().unwrap_or("").to_string(),
+            }
+        })
+        .collect();
+    if let Ok(mut h) = HISTORY.lock() {
+        *h = entries;
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();

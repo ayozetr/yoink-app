@@ -22,6 +22,8 @@ class App : Application() {
         // Android's forced edge-to-edge reports no content-rect insets). Reading
         // the framework dimens is the portable way to get these without a window.
         Engine.nativeInsets(barHeightPx("status_bar_height"), barHeightPx("navigation_bar_height"))
+        // Load the persisted download history and hand it to the UI.
+        History.init(this)
         Thread {
             try {
                 YoutubeDL.getInstance().init(this)

@@ -188,7 +188,7 @@ impl YoinkApp {
                 match self.tab {
                     Tab::Inicio => self.inicio(ui, engine),
                     Tab::Cola => self.cola(ui, engine),
-                    Tab::Historial => self.historial(ui),
+                    Tab::Historial => self.historial(ui, engine),
                     Tab::Ajustes => self.ajustes(ui),
                 }
                 ui.add_space(12.0);
@@ -439,14 +439,33 @@ impl YoinkApp {
 
     // ---- Historial --------------------------------------------------------
 
-    fn historial(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(48.0);
-        ui.vertical_centered(|ui| {
-            let dim = ui.visuals().weak_text_color();
-            ui.label(RichText::new("Todavía no hay descargas.").color(dim));
-            ui.add_space(4.0);
-            ui.label(RichText::new("Lo que descargues aparecerá aquí.").color(dim));
-        });
+    fn historial(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        let entries = engine.history();
+        if entries.is_empty() {
+            ui.add_space(48.0);
+            ui.vertical_centered(|ui| {
+                let dim = ui.visuals().weak_text_color();
+                ui.label(RichText::new("Todavía no hay descargas.").color(dim));
+                ui.add_space(4.0);
+                ui.label(RichText::new("Lo que descargues aparecerá aquí.").color(dim));
+            });
+            return;
+        }
+        for e in &entries {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(&e.title).strong());
+                if !e.subtitle.is_empty() {
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(&e.subtitle)
+                            .color(ui.visuals().weak_text_color())
+                            .size(12.0),
+                    );
+                }
+            });
+            ui.add_space(8.0);
+        }
     }
 
     // ---- Ajustes ----------------------------------------------------------

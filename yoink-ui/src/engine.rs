@@ -7,6 +7,15 @@
 //! axum/`yoink-core` backend (REST/WebSocket); Android backs it with
 //! youtubedl-android driven over JNI. Neither implementation lives here.
 
+/// One finished download, shown in the Historial tab. The platform persists
+/// these; the UI just lists them.
+#[derive(Clone, Default)]
+pub struct HistoryEntry {
+    pub title: String,
+    /// A short secondary line — when it was downloaded, kind, etc.
+    pub subtitle: String,
+}
+
 /// Resolved metadata for a URL, shown on Inicio once it's analyzed and before
 /// anything is downloaded. Thumbnails arrive in a later pass.
 #[derive(Clone, Default)]
@@ -62,5 +71,11 @@ pub trait DownloadEngine {
     /// it as an egui texture. Default: never any (no thumbnail on that platform).
     fn take_thumbnail(&self) -> Option<(u32, u32, Vec<u8>)> {
         None
+    }
+
+    /// The finished-download history, newest first. Called each frame on the
+    /// Historial tab, so implementations should keep it cheap. Default: empty.
+    fn history(&self) -> Vec<HistoryEntry> {
+        Vec::new()
     }
 }
