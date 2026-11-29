@@ -2,11 +2,15 @@
 // Copyright (C) 2026 Ayoze Torres
 package com.yoink.android
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Environment
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 
 // The download engine, called from Rust (Engine.startDownload) and reporting
@@ -38,6 +42,10 @@ object Engine {
     // title carries the error message (see requestInfo).
     @JvmStatic
     external fun nativeInfo(ok: Boolean, title: String, uploader: String, durationSec: Int, thumbnail: String)
+
+    // Hands the Rust UI a decoded thumbnail: width×height row-major RGBA8 bytes.
+    @JvmStatic
+    external fun nativeThumbnail(width: Int, height: Int, pixels: ByteArray)
 
     // Convenience so Kotlin-side events also surface in the UI.
     fun report(pct: Int, line: String) {
@@ -73,13 +81,9 @@ object Engine {
             }
             try {
                 val info = YoutubeDL.getInstance().getInfo(url)
-                nativeInfoSafe(
-                    true,
-                    info.title ?: "",
-                    info.uploader ?: "",
-                    info.duration,
-                    info.thumbnail ?: "",
-                )
+                val thumb = info.thumbnail ?: ""
+                nativeInfoSafe(true, info.title ?: "", info.uploader ?: "", info.duration, thumb)
+                pushThumbnail(thumb)
             } catch (e: Exception) {
                 Log.e("yoink", "getInfo failed", e)
                 nativeInfoSafe(false, "no se pudo analizar el enlace", "", 0, "")
@@ -92,6 +96,49 @@ object Engine {
             nativeInfo(ok, title, uploader, dur, thumb)
         } catch (t: Throwable) {
             Log.e("yoink", "nativeInfo failed", t)
+        }
+    }
+
+    // Downloads and decodes a thumbnail, then hands its RGBA pixels to Rust.
+    // Runs on the caller's thread (the metadata executor), after the text card
+    // is already up, so the image just pops in when ready.
+    private fun pushThumbnail(thumbUrl: String) {
+        if (thumbUrl.isEmpty()) return
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(thumbUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+            }
+            val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) } ?: return
+            // Cap the width so the JNI copy and texture stay small.
+            val maxW = 640
+            val scaled = if (bmp.width > maxW) {
+                Bitmap.createScaledBitmap(bmp, maxW, bmp.height * maxW / bmp.width, true)
+            } else {
+                bmp
+            }
+            val w = scaled.width
+            val h = scaled.height
+            val argb = IntArray(w * h)
+            scaled.getPixels(argb, 0, w, 0, 0, w, h)
+            val rgba = ByteArray(w * h * 4)
+            for (i in argb.indices) {
+                val p = argb[i]
+                rgba[i * 4] = ((p shr 16) and 0xFF).toByte() // R
+                rgba[i * 4 + 1] = ((p shr 8) and 0xFF).toByte() // G
+                rgba[i * 4 + 2] = (p and 0xFF).toByte() // B
+                rgba[i * 4 + 3] = ((p shr 24) and 0xFF).toByte() // A
+            }
+            try {
+                nativeThumbnail(w, h, rgba)
+            } catch (t: Throwable) {
+                Log.e("yoink", "nativeThumbnail failed", t)
+            }
+        } catch (e: Exception) {
+            Log.w("yoink", "thumbnail fetch failed", e)
+        } finally {
+            conn?.disconnect()
         }
     }
 

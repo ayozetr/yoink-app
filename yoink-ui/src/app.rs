@@ -60,6 +60,9 @@ pub struct YoinkApp {
     info: Option<VideoInfo>,
     /// A short message when analysis failed, shown in place of the card.
     info_error: Option<String>,
+    /// The current URL's thumbnail, uploaded as a texture once its pixels
+    /// arrive from the engine. Cleared whenever the URL changes.
+    thumbnail: Option<egui::TextureHandle>,
     /// True while a metadata request is in flight.
     analyzing: bool,
     /// The last URL we asked the engine to analyze, so each distinct link is
@@ -91,6 +94,7 @@ impl Default for YoinkApp {
             safe_bottom: 0.0,
             info: None,
             info_error: None,
+            thumbnail: None,
             analyzing: false,
             last_analyzed: String::new(),
             heading_family: FontFamily::Proportional,
@@ -226,6 +230,7 @@ impl YoinkApp {
         if trimmed.is_empty() {
             self.info = None;
             self.info_error = None;
+            self.thumbnail = None;
             self.analyzing = false;
             self.last_analyzed.clear();
             ui.add_space(48.0);
@@ -251,8 +256,24 @@ impl YoinkApp {
             self.last_analyzed = trimmed.clone();
             self.info = None;
             self.info_error = None;
+            self.thumbnail = None;
             self.analyzing = true;
             engine.request_info(&trimmed);
+        }
+
+        // Upload the thumbnail's pixels as a texture once they arrive.
+        if self.thumbnail.is_none() {
+            if let Some((w, h, rgba)) = engine.take_thumbnail() {
+                let (w, h) = (w as usize, h as usize);
+                if w > 0 && h > 0 && rgba.len() == w * h * 4 {
+                    let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                    self.thumbnail = Some(ui.ctx().load_texture(
+                        "yoink_thumb",
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
+            }
         }
 
         self.info_card(ui);
@@ -331,12 +352,30 @@ impl YoinkApp {
         }
     }
 
-    /// The metadata card above the options: a spinner while analyzing, the
-    /// resolved title + uploader · duration once ready, or a short error.
+    /// The metadata card above the options: the thumbnail (once it arrives) over
+    /// a spinner while analyzing, the resolved title + uploader · duration once
+    /// ready, or a short error.
     fn info_card(&self, ui: &mut egui::Ui) {
-        if self.analyzing {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+        let has_content =
+            self.analyzing || self.info.is_some() || self.info_error.is_some() || self.thumbnail.is_some();
+        if !has_content {
+            return;
+        }
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+
+            if let Some(tex) = &self.thumbnail {
+                let avail = ui.available_width();
+                let size = tex.size_vec2();
+                let h = if size.x > 0.0 { avail * size.y / size.x } else { avail * 9.0 / 16.0 };
+                ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                    tex.id(),
+                    egui::vec2(avail, h),
+                )));
+                ui.add_space(8.0);
+            }
+
+            if self.analyzing {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.add_space(6.0);
@@ -344,11 +383,7 @@ impl YoinkApp {
                         RichText::new("Analizando enlace…").color(ui.visuals().weak_text_color()),
                     );
                 });
-            });
-            ui.add_space(12.0);
-        } else if let Some(info) = &self.info {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            } else if let Some(info) = &self.info {
                 let title = if info.title.is_empty() { "Enlace listo" } else { &info.title };
                 ui.label(RichText::new(title).strong().size(15.0));
                 let meta = match (info.uploader.is_empty(), info.duration.is_empty()) {
@@ -361,16 +396,12 @@ impl YoinkApp {
                     ui.add_space(2.0);
                     ui.label(RichText::new(meta).color(ui.visuals().weak_text_color()));
                 }
-            });
-            ui.add_space(12.0);
-        } else if let Some(err) = &self.info_error {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            } else if let Some(err) = &self.info_error {
                 let warn = ui.visuals().warn_fg_color;
                 ui.label(RichText::new(err).color(warn));
-            });
-            ui.add_space(12.0);
-        }
+            }
+        });
+        ui.add_space(12.0);
     }
 
     // ---- Cola -------------------------------------------------------------

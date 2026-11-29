@@ -8,7 +8,7 @@
 //   Engine.nativeProgress -> (JNI) push into PROGRESS -> JniEngine::progress_lines -> UI
 
 use eframe::egui;
-use jni::objects::{GlobalRef, JClass, JString, JValue};
+use jni::objects::{GlobalRef, JByteArray, JClass, JString, JValue};
 use jni::sys::{jboolean, jint, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
@@ -37,6 +37,9 @@ static CTX: OnceLock<egui::Context> = OnceLock::new();
 /// `getInfo`), read once by the UI: `Ok` with the resolved info or `Err` with a
 /// short message. `None` while a lookup runs or none was made.
 static INFO_RESULT: Mutex<Option<Result<VideoInfo, String>>> = Mutex::new(None);
+/// A decoded thumbnail pushed from Kotlin as `(width, height, rgba)`, read once
+/// by the UI to upload a texture. `None` once consumed or when none is pending.
+static THUMB: Mutex<Option<(u32, u32, Vec<u8>)>> = Mutex::new(None);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -64,6 +67,9 @@ impl DownloadEngine for JniEngine {
     }
     fn take_info(&self) -> Option<Result<VideoInfo, String>> {
         INFO_RESULT.lock().ok().and_then(|mut g| g.take())
+    }
+    fn take_thumbnail(&self) -> Option<(u32, u32, Vec<u8>)> {
+        THUMB.lock().ok().and_then(|mut g| g.take())
     }
 }
 
@@ -189,6 +195,32 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
     };
     if let Ok(mut r) = INFO_RESULT.lock() {
         *r = Some(result);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin with a decoded thumbnail: `width`×`height` row-major RGBA8
+/// pixels. Stashed for the UI to upload as a texture.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeThumbnail<'l>(
+    env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    width: jint,
+    height: jint,
+    pixels: JByteArray<'l>,
+) {
+    let (w, h) = (width.max(0) as u32, height.max(0) as u32);
+    let bytes = match env.convert_byte_array(&pixels) {
+        Ok(b) => b,
+        Err(_) => return,
+    };
+    if w == 0 || h == 0 || bytes.len() != (w as usize) * (h as usize) * 4 {
+        return;
+    }
+    if let Ok(mut g) = THUMB.lock() {
+        *g = Some((w, h, bytes));
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();

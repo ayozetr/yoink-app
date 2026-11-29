@@ -37,4 +37,11 @@ pub trait DownloadEngine {
     fn take_info(&self) -> Option<Result<VideoInfo, String>> {
         None
     }
+
+    /// Consume a decoded thumbnail if one is ready, as `(width, height, rgba)`
+    /// with `rgba` row-major RGBA8 (`width * height * 4` bytes). The UI uploads
+    /// it as an egui texture. Default: never any (no thumbnail on that platform).
+    fn take_thumbnail(&self) -> Option<(u32, u32, Vec<u8>)> {
+        None
+    }
 }
