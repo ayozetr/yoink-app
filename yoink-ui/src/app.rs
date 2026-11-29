@@ -3,55 +3,402 @@
 
 //! The shared Yoink screen, rendered the same on desktop and mobile.
 //!
-//! This is deliberately eframe-agnostic: it takes an [`egui::Context`] and a
+//! Deliberately eframe-agnostic: it takes an [`egui::Ui`] and a
 //! [`DownloadEngine`], so each platform wraps it in its own `eframe::App` while
-//! bringing its own eframe feature set. Today this is the minimal skeleton
-//! screen; the real Yoink screens move here incrementally.
+//! bringing its own eframe feature set. This is the mobile-first shape — a
+//! bottom navigation over four screens (Inicio · Cola · Historial · Ajustes),
+//! matching the agreed mockup. The real data wiring (history, queue, settings
+//! persistence) lands on top of this as the engine grows.
 
 use crate::engine::DownloadEngine;
+use egui::{Color32, FontFamily, RichText, Sense};
 use std::time::Duration;
 
-/// UI-only state for the shared screen (no platform types).
-#[derive(Default)]
+/// The four bottom-nav destinations. Registro lives inside Ajustes on mobile.
+#[derive(PartialEq, Eq, Clone, Copy, Default)]
+pub enum Tab {
+    #[default]
+    Inicio,
+    Cola,
+    Historial,
+    Ajustes,
+}
+
+/// What to pull down: a video (with a container) or just the audio track.
+#[derive(PartialEq, Eq, Clone, Copy, Default)]
+pub enum Kind {
+    #[default]
+    Video,
+    Audio,
+}
+
+/// UI-only state for the shared screen (no platform types beyond egui's own).
 pub struct YoinkApp {
+    pub tab: Tab,
     pub url: String,
+    pub kind: Kind,
+    pub video_quality: String,
+    pub container: String,
+    pub audio_format: String,
+    pub audio_bitrate: String,
+    pub embed_subs: bool,
+    pub embed_chapters: bool,
+    // Ajustes
+    pub dark: bool,
+    pub normalize_audio: bool,
+    pub music_folders: bool,
+    pub fetch_lyrics: bool,
+    pub check_updates: bool,
+    /// Display family for headings, so a theme toggle can re-apply the style.
+    /// Desktop passes Gloock; mobile passes its own (Proportional for now).
+    heading_family: FontFamily,
+}
+
+impl Default for YoinkApp {
+    fn default() -> Self {
+        Self {
+            tab: Tab::Inicio,
+            url: String::new(),
+            kind: Kind::Video,
+            video_quality: "1080p".into(),
+            container: "mp4".into(),
+            audio_format: "mp3".into(),
+            audio_bitrate: "320 kbps".into(),
+            embed_subs: false,
+            embed_chapters: true,
+            dark: true,
+            normalize_audio: false,
+            music_folders: true,
+            fetch_lyrics: true,
+            check_updates: true,
+            heading_family: FontFamily::Proportional,
+        }
+    }
 }
 
 impl YoinkApp {
+    /// Build a screen that re-applies the theme with `heading_family` when the
+    /// user toggles dark/light.
+    pub fn new(heading_family: FontFamily) -> Self {
+        Self {
+            heading_family,
+            ..Default::default()
+        }
+    }
+
     /// Render one frame into the root `Ui` that eframe 0.37 hands to
     /// `eframe::App::ui`. Platform-agnostic: desktop and Android both call this.
     pub fn ui(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
-        ui.add_space(40.0);
-        ui.heading("Yoink");
-        ui.label("UI egui compartida · escritorio + móvil");
-        ui.separator();
+        let accent = ui.visuals().hyperlink_color;
+        let dim = ui.visuals().weak_text_color();
 
-        ui.horizontal(|ui| {
-            ui.label("URL:");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.url)
-                    .hint_text("https://…")
-                    .desired_width(f32::INFINITY),
-            );
-        });
-        ui.add_space(8.0);
-        if ui.button("Descargar").clicked() && !self.url.trim().is_empty() {
-            engine.start_download(self.url.trim());
-        }
-
-        ui.add_space(12.0);
-        ui.separator();
-        ui.label("Progreso:");
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .stick_to_bottom(true)
+        // Top bar: the current screen's title in the display face.
+        egui::Panel::top("yoink_top")
+            .show_separator_line(false)
             .show(ui, |ui| {
-                for line in engine.progress_lines() {
-                    ui.monospace(line);
-                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(2.0);
+                    ui.heading(match self.tab {
+                        Tab::Inicio => "Yoink",
+                        Tab::Cola => "Cola",
+                        Tab::Historial => "Historial",
+                        Tab::Ajustes => "Ajustes",
+                    });
+                });
+                ui.add_space(4.0);
             });
 
-        ui.ctx()
-            .request_repaint_after(Duration::from_millis(200));
+        // Bottom navigation.
+        egui::Panel::bottom("yoink_nav").show(ui, |ui| {
+            ui.add_space(6.0);
+            let mut next = self.tab;
+            let items = [
+                (Tab::Inicio, "Inicio"),
+                (Tab::Cola, "Cola"),
+                (Tab::Historial, "Historial"),
+                (Tab::Ajustes, "Ajustes"),
+            ];
+            ui.columns(items.len(), |cols| {
+                for (i, (tab, label)) in items.iter().enumerate() {
+                    let selected = self.tab == *tab;
+                    cols[i].vertical_centered(|ui| {
+                        let color = if selected { accent } else { dim };
+                        let r = ui.add(
+                            egui::Label::new(RichText::new(*label).color(color).size(13.0))
+                                .sense(Sense::click()),
+                        );
+                        if r.clicked() {
+                            next = *tab;
+                        }
+                    });
+                }
+            });
+            self.tab = next;
+            ui.add_space(6.0);
+        });
+
+        // Central content for the active tab.
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(6.0);
+                match self.tab {
+                    Tab::Inicio => self.inicio(ui, engine),
+                    Tab::Cola => self.cola(ui, engine),
+                    Tab::Historial => self.historial(ui),
+                    Tab::Ajustes => self.ajustes(ui),
+                }
+                ui.add_space(12.0);
+            });
+
+        // Only the queue needs to animate (live progress); keep the rest idle.
+        if self.tab == Tab::Cola {
+            ui.ctx().request_repaint_after(Duration::from_millis(200));
+        }
     }
+
+    // ---- Inicio -----------------------------------------------------------
+
+    fn inicio(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        ui.add(
+            egui::TextEdit::singleline(&mut self.url)
+                .hint_text("Pega un enlace o busca…")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(12.0);
+
+        if self.url.trim().is_empty() {
+            ui.add_space(48.0);
+            ui.vertical_centered(|ui| {
+                ui.heading("Listo para descargar");
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(
+                        "Pega el enlace de un vídeo, una canción o una lista.\n\
+                         También puedes compartir a Yoink desde otra app.",
+                    )
+                    .color(ui.visuals().weak_text_color()),
+                );
+            });
+            return;
+        }
+
+        // Vídeo / Audio segmented control.
+        ui.columns(2, |cols| {
+            if cols[0]
+                .selectable_label(self.kind == Kind::Video, "   Vídeo   ")
+                .clicked()
+            {
+                self.kind = Kind::Video;
+            }
+            if cols[1]
+                .selectable_label(self.kind == Kind::Audio, "   Audio   ")
+                .clicked()
+            {
+                self.kind = Kind::Audio;
+            }
+        });
+        ui.add_space(10.0);
+
+        match self.kind {
+            Kind::Video => {
+                combo_row(
+                    ui,
+                    "Calidad",
+                    "q",
+                    &mut self.video_quality,
+                    &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
+                );
+                combo_row(ui, "Contenedor", "c", &mut self.container, &["mp4", "mkv", "webm"]);
+                ui.add_space(4.0);
+                ui.separator();
+                toggle_row(ui, "Subtítulos", &mut self.embed_subs);
+                toggle_row(ui, "Capítulos", &mut self.embed_chapters);
+            }
+            Kind::Audio => {
+                combo_row(
+                    ui,
+                    "Formato",
+                    "af",
+                    &mut self.audio_format,
+                    &["mp3", "m4a", "opus", "flac", "wav"],
+                );
+                combo_row(
+                    ui,
+                    "Bitrate",
+                    "ab",
+                    &mut self.audio_bitrate,
+                    &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
+                );
+            }
+        }
+
+        ui.add_space(16.0);
+        let accent = ui.visuals().hyperlink_color;
+        let full = egui::vec2(ui.available_width(), 44.0);
+        if ui
+            .add_sized(
+                full,
+                egui::Button::new(RichText::new("Descargar").color(Color32::WHITE).strong())
+                    .fill(accent),
+            )
+            .clicked()
+        {
+            engine.start_download(self.url.trim());
+            self.tab = Tab::Cola;
+        }
+        ui.add_space(8.0);
+        if ui
+            .add_sized(egui::vec2(ui.available_width(), 42.0), egui::Button::new("Añadir a la cola"))
+            .clicked()
+        {
+            engine.start_download(self.url.trim());
+            self.tab = Tab::Cola;
+        }
+    }
+
+    // ---- Cola -------------------------------------------------------------
+
+    fn cola(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        let lines = engine.progress_lines();
+        if lines.is_empty() {
+            ui.add_space(48.0);
+            ui.vertical_centered(|ui| {
+                let dim = ui.visuals().weak_text_color();
+                ui.label(RichText::new("La cola está vacía.").color(dim));
+                ui.add_space(4.0);
+                ui.label(RichText::new("Añade enlaces desde Inicio para empezar.").color(dim));
+            });
+            return;
+        }
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for line in lines {
+                ui.monospace(line);
+            }
+        });
+    }
+
+    // ---- Historial --------------------------------------------------------
+
+    fn historial(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(48.0);
+        ui.vertical_centered(|ui| {
+            let dim = ui.visuals().weak_text_color();
+            ui.label(RichText::new("Todavía no hay descargas.").color(dim));
+            ui.add_space(4.0);
+            ui.label(RichText::new("Lo que descargues aparecerá aquí.").color(dim));
+        });
+    }
+
+    // ---- Ajustes ----------------------------------------------------------
+
+    fn ajustes(&mut self, ui: &mut egui::Ui) {
+        section(ui, "APARIENCIA");
+        ui.horizontal(|ui| {
+            field_label(ui, "Tema");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let was = self.dark;
+                if ui.selectable_label(self.dark, "Oscuro").clicked() {
+                    self.dark = true;
+                }
+                if ui.selectable_label(!self.dark, "Claro").clicked() {
+                    self.dark = false;
+                }
+                if self.dark != was {
+                    crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
+                }
+            });
+        });
+        ui.add_space(6.0);
+        ui.separator();
+
+        section(ui, "DESCARGAS");
+        toggle_row(ui, "Normalizar audio", &mut self.normalize_audio);
+        toggle_row(ui, "Carpetas de música (Artista/Álbum)", &mut self.music_folders);
+        toggle_row(ui, "Buscar letras", &mut self.fetch_lyrics);
+        ui.add_space(6.0);
+        ui.separator();
+
+        section(ui, "APP");
+        toggle_row(ui, "Buscar actualizaciones al iniciar", &mut self.check_updates);
+
+        ui.add_space(16.0);
+        ui.vertical_centered(|ui| {
+            ui.label(
+                RichText::new("Yoink 0.1.0 · motor yt-dlp + ffmpeg")
+                    .color(ui.visuals().weak_text_color())
+                    .size(12.0),
+            );
+        });
+    }
+}
+
+// ---- small shared widgets -------------------------------------------------
+
+/// A dim, slightly emphasized row label.
+fn field_label(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).color(ui.visuals().weak_text_color()).strong());
+}
+
+/// An uppercase section header for the settings list.
+fn section(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(text)
+            .size(11.0)
+            .color(ui.visuals().weak_text_color())
+            .strong(),
+    );
+    ui.add_space(4.0);
+}
+
+/// A label on the left and a dropdown pushed to the right.
+fn combo_row(ui: &mut egui::Ui, label: &str, id: &str, selected: &mut String, options: &[&str]) {
+    ui.horizontal(|ui| {
+        field_label(ui, label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(selected.clone())
+                .show_ui(ui, |ui| {
+                    for o in options {
+                        ui.selectable_value(selected, (*o).to_string(), *o);
+                    }
+                });
+        });
+    });
+    ui.add_space(2.0);
+}
+
+/// A label on the left and a switch pushed to the right.
+fn toggle_row(ui: &mut egui::Ui, label: &str, on: &mut bool) {
+    ui.horizontal(|ui| {
+        field_label(ui, label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            toggle(ui, on);
+        });
+    });
+    ui.add_space(2.0);
+}
+
+/// An iOS-style switch, themed from the ambient palette (accent when on).
+fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    let size = egui::vec2(42.0, 24.0);
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let accent = ui.visuals().hyperlink_color;
+    let off = ui.visuals().extreme_bg_color;
+    let track: Color32 =
+        (egui::Rgba::from(off) * (1.0 - t) + egui::Rgba::from(accent) * t).into();
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same((size.y / 2.0) as u8), track);
+    let knob_x = egui::lerp((rect.left() + 12.0)..=(rect.right() - 12.0), t);
+    ui.painter()
+        .circle_filled(egui::pos2(knob_x, rect.center().y), 9.0, Color32::WHITE);
+    resp
 }
