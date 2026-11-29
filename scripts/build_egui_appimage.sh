@@ -64,7 +64,7 @@ export VERSION
 EXTRA_LIBS=()
 # grep/sed read all of ldconfig (no early exit, so ldconfig isn't SIGPIPE'd under
 # `set -o pipefail`); take the first match in the shell.
-xkb_x11="$(ldconfig -p 2>/dev/null | grep 'libxkbcommon-x11\.so\.0' | sed -n 's/.*=> //p')"
+xkb_x11="$(ldconfig -p 2>/dev/null | grep 'libxkbcommon-x11\.so\.0' | sed -n 's/.*=> //p' || true)"
 xkb_x11="${xkb_x11%%$'\n'*}"
 if [[ -n "$xkb_x11" && -e "$xkb_x11" ]]; then
   EXTRA_LIBS+=(--library "$xkb_x11")
