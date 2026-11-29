@@ -62,7 +62,10 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       Inicio with Vídeo/Audio + quality/container/format + switches + Descargar,
       live Cola, Ajustes with a working theme toggle, and system-bar insets. Still
       to do: real metadata card + thumbnail on Inicio, i18n (14 langs), real
-      history/queue data, the "Compartir a Yoink" share intent.
+      history/queue data.
+- [x] "Compartir a Yoink" share intent: an ACTION_SEND / text/plain target
+      (singleTop MainActivity) extracts the shared URL and opens Inicio with it
+      prefilled, for both a cold-start share and a share while Yoink is running.
 - [~] Have the desktop app adopt `yoink-ui` too (single-source the UI): the
       **theme** (palette + egui style mapping) is now shared — `desktop/src/theme.rs`
       is a thin shim over `yoink_ui::theme`. Still to share: the screens themselves.
