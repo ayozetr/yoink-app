@@ -65,6 +65,10 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
 - [x] "Compartir a Yoink" share intent: an ACTION_SEND / text/plain target
       (singleTop MainActivity) extracts the shared URL and opens Inicio with it
       prefilled, for both a cold-start share and a share while Yoink is running.
+- [x] Download options honoured: Inicio's choices (Vídeo/Audio, quality,
+      container, audio format/bitrate, subtitles, chapters) are marshalled over
+      JNI as a DownloadRequest and translated into the yt-dlp request, instead of
+      a fixed `-f best`.
 - [x] Metadata card on Inicio: a link is analyzed via youtubedl-android getInfo
       (DownloadEngine::request_info/take_info) and its thumbnail + title + uploader
       · duration shown above the options. The thumbnail is downloaded and decoded
