@@ -45,6 +45,9 @@ static THUMB: Mutex<Option<(u32, u32, Vec<u8>)>> = Mutex::new(None);
 static HISTORY: Mutex<Vec<HistoryEntry>> = Mutex::new(Vec::new());
 /// Saved preferences pushed from Kotlin at startup, consumed once by the UI.
 static PENDING_PREFS: Mutex<Option<String>> = Mutex::new(None);
+/// The device locale code pushed from Kotlin at startup, consumed once to seed
+/// the initial language.
+static PENDING_LANG: Mutex<Option<String>> = Mutex::new(None);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -84,6 +87,9 @@ impl DownloadEngine for JniEngine {
     }
     fn save_prefs(&self, blob: &str) {
         call_engine_string(blob, "savePrefs");
+    }
+    fn take_lang(&self) -> Option<String> {
+        PENDING_LANG.lock().ok().and_then(|mut g| g.take())
     }
 }
 
@@ -286,6 +292,26 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativePrefs<'l>(
     };
     if let Ok(mut p) = PENDING_PREFS.lock() {
         *p = Some(text);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin at startup with the device locale code (e.g. "es"), to
+/// seed the initial language.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeLang<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    code: JString<'l>,
+) {
+    let text: String = match env.get_string(&code) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    if let Ok(mut l) = PENDING_LANG.lock() {
+        *l = Some(text);
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();

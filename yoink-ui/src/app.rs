@@ -11,6 +11,7 @@
 //! persistence) lands on top of this as the engine grows.
 
 use crate::engine::{DownloadEngine, DownloadRequest, VideoInfo};
+use crate::i18n::{tl, Lang};
 use egui::{Color32, FontFamily, RichText, Sense};
 use std::time::Duration;
 
@@ -43,6 +44,8 @@ pub struct YoinkApp {
     pub audio_bitrate: String,
     pub embed_subs: bool,
     pub embed_chapters: bool,
+    /// The active UI language (persisted; seeded from the device locale).
+    pub lang: Lang,
     // Ajustes
     pub dark: bool,
     pub normalize_audio: bool,
@@ -86,6 +89,7 @@ impl Default for YoinkApp {
             container: "mp4".into(),
             audio_format: "mp3".into(),
             audio_bitrate: "320 kbps".into(),
+            lang: Lang::En,
             embed_subs: false,
             embed_chapters: true,
             dark: true,
@@ -132,6 +136,7 @@ impl YoinkApp {
             b(self.music_folders).to_string(),
             b(self.fetch_lyrics).to_string(),
             b(self.check_updates).to_string(),
+            self.lang.code().to_string(),
         ]
         .join("\u{1f}")
     }
@@ -170,6 +175,9 @@ impl YoinkApp {
         self.music_folders = bool_at(9, self.music_folders);
         self.fetch_lyrics = bool_at(10, self.fetch_lyrics);
         self.check_updates = bool_at(11, self.check_updates);
+        if let Some(l) = Lang::from_code(get(12)) {
+            self.lang = l;
+        }
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -186,6 +194,13 @@ impl YoinkApp {
     /// Render one frame into the root `Ui` that eframe 0.37 hands to
     /// `eframe::App::ui`. Platform-agnostic: desktop and Android both call this.
     pub fn ui(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        // Seed the language from the device locale (platform-pushed) before a
+        // persisted choice, if any, overrides it below.
+        if let Some(code) = engine.take_lang() {
+            if let Some(l) = Lang::from_code(&code) {
+                self.lang = l;
+            }
+        }
         // Restore persisted preferences once (platform-pushed), then persist on
         // any later change — the snapshot makes this a no-op most frames.
         if let Some(blob) = engine.take_prefs() {
@@ -216,9 +231,9 @@ impl YoinkApp {
                     ui.add_space(2.0);
                     ui.heading(match self.tab {
                         Tab::Inicio => "Yoink",
-                        Tab::Cola => "Cola",
-                        Tab::Historial => "Historial",
-                        Tab::Ajustes => "Ajustes",
+                        Tab::Cola => tl(self.lang, "tab.cola"),
+                        Tab::Historial => tl(self.lang, "tab.historial"),
+                        Tab::Ajustes => tl(self.lang, "tab.ajustes"),
                     });
                 });
                 ui.add_space(4.0);
@@ -229,10 +244,10 @@ impl YoinkApp {
             ui.add_space(6.0);
             let mut next = self.tab;
             let items = [
-                (Tab::Inicio, "Inicio"),
-                (Tab::Cola, "Cola"),
-                (Tab::Historial, "Historial"),
-                (Tab::Ajustes, "Ajustes"),
+                (Tab::Inicio, tl(self.lang, "tab.inicio")),
+                (Tab::Cola, tl(self.lang, "tab.cola")),
+                (Tab::Historial, tl(self.lang, "tab.historial")),
+                (Tab::Ajustes, tl(self.lang, "tab.ajustes")),
             ];
             ui.columns(items.len(), |cols| {
                 for (i, (tab, label)) in items.iter().enumerate() {
@@ -279,7 +294,7 @@ impl YoinkApp {
     fn inicio(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         let resp = ui.add(
             egui::TextEdit::singleline(&mut self.url)
-                .hint_text("Pega un enlace o busca…")
+                .hint_text(tl(self.lang, "inicio.url_hint"))
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(12.0);
@@ -308,14 +323,11 @@ impl YoinkApp {
             self.last_analyzed.clear();
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
-                ui.heading("Listo para descargar");
+                ui.heading(tl(self.lang, "inicio.empty_title"));
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new(
-                        "Pega el enlace de un vídeo, una canción o una lista.\n\
-                         También puedes compartir a Yoink desde otra app.",
-                    )
-                    .color(ui.visuals().weak_text_color()),
+                    RichText::new(tl(self.lang, "m.inicio.empty_sub"))
+                        .color(ui.visuals().weak_text_color()),
                 );
             });
             return;
@@ -352,17 +364,15 @@ impl YoinkApp {
         self.info_card(ui);
 
         // Vídeo / Audio segmented control.
+        let (video_lbl, audio_lbl) = (
+            format!("   {}   ", tl(self.lang, "kind.video")),
+            format!("   {}   ", tl(self.lang, "kind.audio")),
+        );
         ui.columns(2, |cols| {
-            if cols[0]
-                .selectable_label(self.kind == Kind::Video, "   Vídeo   ")
-                .clicked()
-            {
+            if cols[0].selectable_label(self.kind == Kind::Video, video_lbl).clicked() {
                 self.kind = Kind::Video;
             }
-            if cols[1]
-                .selectable_label(self.kind == Kind::Audio, "   Audio   ")
-                .clicked()
-            {
+            if cols[1].selectable_label(self.kind == Kind::Audio, audio_lbl).clicked() {
                 self.kind = Kind::Audio;
             }
         });
@@ -372,28 +382,34 @@ impl YoinkApp {
             Kind::Video => {
                 combo_row(
                     ui,
-                    "Calidad",
+                    tl(self.lang, "field.quality"),
                     "q",
                     &mut self.video_quality,
                     &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
                 );
-                combo_row(ui, "Contenedor", "c", &mut self.container, &["mp4", "mkv", "webm"]);
+                combo_row(
+                    ui,
+                    tl(self.lang, "field.container"),
+                    "c",
+                    &mut self.container,
+                    &["mp4", "mkv", "webm"],
+                );
                 ui.add_space(4.0);
                 ui.separator();
-                toggle_row(ui, "Subtítulos", &mut self.embed_subs);
-                toggle_row(ui, "Capítulos", &mut self.embed_chapters);
+                toggle_row(ui, tl(self.lang, "field.subs"), &mut self.embed_subs);
+                toggle_row(ui, tl(self.lang, "field.chapters"), &mut self.embed_chapters);
             }
             Kind::Audio => {
                 combo_row(
                     ui,
-                    "Formato",
+                    tl(self.lang, "field.format"),
                     "af",
                     &mut self.audio_format,
                     &["mp3", "m4a", "opus", "flac", "wav"],
                 );
                 combo_row(
                     ui,
-                    "Bitrate",
+                    tl(self.lang, "m.field.bitrate"),
                     "ab",
                     &mut self.audio_bitrate,
                     &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
@@ -407,13 +423,18 @@ impl YoinkApp {
         let download = ui
             .add_sized(
                 full,
-                egui::Button::new(RichText::new("Descargar").color(Color32::WHITE).strong())
-                    .fill(accent),
+                egui::Button::new(
+                    RichText::new(tl(self.lang, "action.download")).color(Color32::WHITE).strong(),
+                )
+                .fill(accent),
             )
             .clicked();
         ui.add_space(8.0);
         let enqueue = ui
-            .add_sized(egui::vec2(ui.available_width(), 42.0), egui::Button::new("Añadir a la cola"))
+            .add_sized(
+                egui::vec2(ui.available_width(), 42.0),
+                egui::Button::new(tl(self.lang, "inicio.add_queue")),
+            )
             .clicked();
         if download || enqueue {
             let req = self.download_request();
@@ -464,11 +485,16 @@ impl YoinkApp {
                     ui.spinner();
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Analizando enlace…").color(ui.visuals().weak_text_color()),
+                        RichText::new(tl(self.lang, "inicio.analyzing"))
+                            .color(ui.visuals().weak_text_color()),
                     );
                 });
             } else if let Some(info) = &self.info {
-                let title = if info.title.is_empty() { "Enlace listo" } else { &info.title };
+                let title = if info.title.is_empty() {
+                    tl(self.lang, "m.inicio.ready")
+                } else {
+                    &info.title
+                };
                 ui.label(RichText::new(title).strong().size(15.0));
                 let meta = match (info.uploader.is_empty(), info.duration.is_empty()) {
                     (false, false) => format!("{} · {}", info.uploader, info.duration),
@@ -496,9 +522,9 @@ impl YoinkApp {
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
                 let dim = ui.visuals().weak_text_color();
-                ui.label(RichText::new("La cola está vacía.").color(dim));
+                ui.label(RichText::new(tl(self.lang, "cola.empty")).color(dim));
                 ui.add_space(4.0);
-                ui.label(RichText::new("Añade enlaces desde Inicio para empezar.").color(dim));
+                ui.label(RichText::new(tl(self.lang, "m.cola.empty_sub")).color(dim));
             });
             return;
         }
@@ -518,9 +544,9 @@ impl YoinkApp {
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
                 let dim = ui.visuals().weak_text_color();
-                ui.label(RichText::new("Todavía no hay descargas.").color(dim));
+                ui.label(RichText::new(tl(self.lang, "hist.empty")).color(dim));
                 ui.add_space(4.0);
-                ui.label(RichText::new("Lo que descargues aparecerá aquí.").color(dim));
+                ui.label(RichText::new(tl(self.lang, "m.hist.empty_sub")).color(dim));
             });
             return;
         }
@@ -544,15 +570,15 @@ impl YoinkApp {
     // ---- Ajustes ----------------------------------------------------------
 
     fn ajustes(&mut self, ui: &mut egui::Ui) {
-        section(ui, "APARIENCIA");
+        section(ui, &tl(self.lang, "m.sec.appearance").to_uppercase());
         ui.horizontal(|ui| {
-            field_label(ui, "Tema");
+            field_label(ui, tl(self.lang, "set.theme"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let was = self.dark;
-                if ui.selectable_label(self.dark, "Oscuro").clicked() {
+                if ui.selectable_label(self.dark, tl(self.lang, "theme.dark")).clicked() {
                     self.dark = true;
                 }
-                if ui.selectable_label(!self.dark, "Claro").clicked() {
+                if ui.selectable_label(!self.dark, tl(self.lang, "theme.light")).clicked() {
                     self.dark = false;
                 }
                 if self.dark != was {
@@ -560,23 +586,36 @@ impl YoinkApp {
                 }
             });
         });
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            field_label(ui, tl(self.lang, "set.language"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("lang")
+                    .selected_text(self.lang.label())
+                    .show_ui(ui, |ui| {
+                        for l in Lang::ALL {
+                            ui.selectable_value(&mut self.lang, l, l.label());
+                        }
+                    });
+            });
+        });
         ui.add_space(6.0);
         ui.separator();
 
-        section(ui, "DESCARGAS");
-        toggle_row(ui, "Normalizar audio", &mut self.normalize_audio);
-        toggle_row(ui, "Carpetas de música (Artista/Álbum)", &mut self.music_folders);
-        toggle_row(ui, "Buscar letras", &mut self.fetch_lyrics);
+        section(ui, &tl(self.lang, "set.downloads").to_uppercase());
+        toggle_row(ui, tl(self.lang, "set.normalize"), &mut self.normalize_audio);
+        toggle_row(ui, tl(self.lang, "set.music_folders"), &mut self.music_folders);
+        toggle_row(ui, tl(self.lang, "set.lyrics"), &mut self.fetch_lyrics);
         ui.add_space(6.0);
         ui.separator();
 
-        section(ui, "APP");
-        toggle_row(ui, "Buscar actualizaciones al iniciar", &mut self.check_updates);
+        section(ui, &tl(self.lang, "m.sec.app").to_uppercase());
+        toggle_row(ui, tl(self.lang, "set.updates"), &mut self.check_updates);
 
         ui.add_space(16.0);
         ui.vertical_centered(|ui| {
             ui.label(
-                RichText::new("Yoink 0.1.0 · motor yt-dlp + ffmpeg")
+                RichText::new("Yoink 0.1.0 · yt-dlp + ffmpeg")
                     .color(ui.visuals().weak_text_color())
                     .size(12.0),
             );

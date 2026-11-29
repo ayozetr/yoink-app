@@ -89,4 +89,10 @@ pub trait DownloadEngine {
     /// Persist the current preferences blob (fired only when it changes).
     /// Default: no-op (that platform doesn't persist UI prefs here).
     fn save_prefs(&self, _blob: &str) {}
+
+    /// Consume the device locale code (e.g. "es"), pushed once at startup, to
+    /// seed the initial language before any persisted choice. Default: none.
+    fn take_lang(&self) -> Option<String> {
+        None
+    }
 }

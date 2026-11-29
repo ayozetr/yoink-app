@@ -5,6 +5,7 @@ package com.yoink.android
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import java.util.Locale
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 
@@ -25,6 +26,8 @@ class App : Application() {
         Engine.nativeInsets(barHeightPx("status_bar_height"), barHeightPx("navigation_bar_height"))
         // Load the persisted download history and hand it to the UI.
         History.init(this)
+        // Seed the UI language from the device locale (a saved choice overrides it).
+        Engine.nativeLang(Locale.getDefault().language)
         // Restore saved preferences (theme, download defaults) into the UI.
         val savedPrefs = getSharedPreferences("yoink", Context.MODE_PRIVATE).getString("prefs", null)
         if (!savedPrefs.isNullOrEmpty()) Engine.nativePrefs(savedPrefs)

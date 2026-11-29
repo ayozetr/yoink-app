@@ -57,6 +57,10 @@ object Engine {
     @JvmStatic
     external fun nativePrefs(data: String)
 
+    // Hands the Rust UI the device locale code (e.g. "es") to seed the language.
+    @JvmStatic
+    external fun nativeLang(code: String)
+
     // Called from Rust when a preference changes; persist the opaque blob.
     @JvmStatic
     fun savePrefs(blob: String) {
