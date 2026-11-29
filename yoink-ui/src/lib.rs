@@ -11,5 +11,5 @@ pub mod i18n;
 pub mod theme;
 
 pub use app::YoinkApp;
-pub use engine::{DownloadEngine, DownloadRequest, HistoryEntry, VideoInfo};
+pub use engine::{DownloadEngine, DownloadRequest, HistoryEntry, QueueItem, VideoInfo};
 pub use i18n::{tl, Lang};

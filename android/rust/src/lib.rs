@@ -12,7 +12,9 @@ use jni::objects::{GlobalRef, JByteArray, JClass, JString, JValue};
 use jni::sys::{jboolean, jint, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
-use yoink_ui::{theme, DownloadEngine, DownloadRequest, HistoryEntry, VideoInfo, YoinkApp};
+use yoink_ui::{
+    theme, DownloadEngine, DownloadRequest, HistoryEntry, QueueItem, VideoInfo, YoinkApp,
+};
 
 /// Cached JVM and a global ref to the Kotlin `Engine` class, captured in
 /// `JNI_OnLoad` (the one place `FindClass` resolves app classes correctly).
@@ -43,6 +45,9 @@ static THUMB: Mutex<Option<(u32, u32, Vec<u8>)>> = Mutex::new(None);
 /// The finished-download history, newest first, pushed whole from Kotlin on
 /// startup and after each completion; the UI clones it for the Historial tab.
 static HISTORY: Mutex<Vec<HistoryEntry>> = Mutex::new(Vec::new());
+/// The live download queue, pushed whole from Kotlin on each change; the UI
+/// clones it for the Cola tab.
+static QUEUE: Mutex<Vec<QueueItem>> = Mutex::new(Vec::new());
 /// Saved preferences pushed from Kotlin at startup, consumed once by the UI.
 static PENDING_PREFS: Mutex<Option<String>> = Mutex::new(None);
 /// The device locale code pushed from Kotlin at startup, consumed once to seed
@@ -69,6 +74,9 @@ impl DownloadEngine for JniEngine {
     }
     fn progress_lines(&self) -> Vec<String> {
         PROGRESS.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+    fn queue(&self) -> Vec<QueueItem> {
+        QUEUE.lock().map(|v| v.clone()).unwrap_or_default()
     }
     fn request_info(&self, url: &str) {
         call_engine_string(url, "requestInfo");
@@ -272,6 +280,41 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
         .collect();
     if let Ok(mut h) = HISTORY.lock() {
         *h = entries;
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin whenever the queue changes, newest first: records
+/// separated by U+001E, each one `title U+001F detail U+001F percent`.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeQueue<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    data: JString<'l>,
+) {
+    let text: String = match env.get_string(&data) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let items: Vec<QueueItem> = text
+        .split('\u{1e}')
+        .filter(|r| !r.is_empty())
+        .map(|rec| {
+            let mut f = rec.split('\u{1f}');
+            let title = f.next().unwrap_or("").to_string();
+            let detail = f.next().unwrap_or("").to_string();
+            let percent = f.next().unwrap_or("0").parse().unwrap_or(0);
+            QueueItem {
+                title,
+                detail,
+                percent,
+            }
+        })
+        .collect();
+    if let Ok(mut q) = QUEUE.lock() {
+        *q = items;
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();

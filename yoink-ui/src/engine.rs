@@ -16,6 +16,16 @@ pub struct HistoryEntry {
     pub subtitle: String,
 }
 
+/// One entry in the download queue, shown as a card in the Cola tab.
+#[derive(Clone, Default)]
+pub struct QueueItem {
+    pub title: String,
+    /// The latest status line (current line, "completado", an error…).
+    pub detail: String,
+    /// Progress 0–100, or negative for an error / indeterminate state.
+    pub percent: i32,
+}
+
 /// Resolved metadata for a URL, shown on Inicio once it's analyzed and before
 /// anything is downloaded. Thumbnails arrive in a later pass.
 #[derive(Clone, Default)]
@@ -54,6 +64,12 @@ pub trait DownloadEngine {
     /// The current progress log, oldest line first. Called every frame while a
     /// download runs, so implementations should make this cheap.
     fn progress_lines(&self) -> Vec<String>;
+
+    /// The download queue, newest first, for the Cola tab. Called each frame on
+    /// that tab, so keep it cheap. Default: empty.
+    fn queue(&self) -> Vec<QueueItem> {
+        Vec::new()
+    }
 
     /// Kick off resolving `url`'s metadata off-thread. The default is a no-op,
     /// so a platform without metadata support simply shows no card.

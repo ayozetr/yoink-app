@@ -517,8 +517,8 @@ impl YoinkApp {
     // ---- Cola -------------------------------------------------------------
 
     fn cola(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
-        let lines = engine.progress_lines();
-        if lines.is_empty() {
+        let items = engine.queue();
+        if items.is_empty() {
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
                 let dim = ui.visuals().weak_text_color();
@@ -528,12 +528,29 @@ impl YoinkApp {
             });
             return;
         }
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            for line in lines {
-                ui.monospace(line);
-            }
-        });
+        for item in &items {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(&item.title).strong());
+                ui.add_space(4.0);
+                if item.percent < 0 {
+                    let warn = ui.visuals().warn_fg_color;
+                    ui.label(RichText::new(&item.detail).color(warn).size(12.0));
+                } else {
+                    let frac = (item.percent as f32 / 100.0).clamp(0.0, 1.0);
+                    ui.add(egui::ProgressBar::new(frac).show_percentage());
+                    if !item.detail.is_empty() {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(&item.detail)
+                                .color(ui.visuals().weak_text_color())
+                                .size(12.0),
+                        );
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
     }
 
     // ---- Historial --------------------------------------------------------

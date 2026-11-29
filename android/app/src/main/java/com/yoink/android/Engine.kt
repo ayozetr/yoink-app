@@ -61,6 +61,11 @@ object Engine {
     @JvmStatic
     external fun nativeLang(code: String)
 
+    // Hands the Rust UI the live download queue (U+001E between records, U+001F
+    // between title/detail/percent), for the Cola tab.
+    @JvmStatic
+    external fun nativeQueue(data: String)
+
     // Called from Rust when a preference changes; persist the opaque blob.
     @JvmStatic
     fun savePrefs(blob: String) {
@@ -180,8 +185,10 @@ object Engine {
         embedSubs: Boolean,
         embedChapters: Boolean,
     ) {
+        val queued = Queue.start(url)
         io.execute {
             if (!waitUntilReady()) {
+                Queue.fail(queued, "el motor aún no está listo")
                 report(-1, "el motor aún no está listo, prueba en unos segundos")
                 return@execute
             }
@@ -221,14 +228,18 @@ object Engine {
                 report(0, "iniciando: $url")
                 YoutubeDL.getInstance().execute(req) { progress, _, line ->
                     val pct = progress.toInt()
+                    Queue.update(queued, pct, if (line.isNullOrBlank()) "" else line)
                     report(pct, if (line.isNullOrBlank()) "descargando…" else line)
                 }
                 report(100, "completado → ${dir.absolutePath}")
                 // Record it in the history (title = the file that just landed).
                 val newest = dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
-                History.add(App.appContext, newest?.nameWithoutExtension ?: url)
+                val title = newest?.nameWithoutExtension ?: url
+                Queue.finish(queued, title)
+                History.add(App.appContext, title)
             } catch (e: Exception) {
                 Log.e("yoink", "download failed", e)
+                Queue.fail(queued, "error: ${e.message}")
                 report(-1, "error: ${e.message}")
             }
         }
