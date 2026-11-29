@@ -65,6 +65,9 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
 - [x] Real download history: finished downloads are persisted as JSON in the
       app's files dir and listed in the Historial tab (newest first), surviving
       relaunches (DownloadEngine::history + the Kotlin History object).
+- [x] Persisted preferences: the theme and the Inicio download defaults survive
+      a restart (DownloadEngine::take_prefs/save_prefs ↔ SharedPreferences). The
+      eframe wrapper's clear_color follows the theme so the light canvas is light.
 - [x] "Compartir a Yoink" share intent: an ACTION_SEND / text/plain target
       (singleTop MainActivity) extracts the shared URL and opens Inicio with it
       prefilled, for both a cold-start share and a share while Yoink is running.
