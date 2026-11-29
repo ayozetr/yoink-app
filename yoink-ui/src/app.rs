@@ -10,7 +10,7 @@
 //! matching the agreed mockup. The real data wiring (history, queue, settings
 //! persistence) lands on top of this as the engine grows.
 
-use crate::engine::DownloadEngine;
+use crate::engine::{DownloadEngine, VideoInfo};
 use egui::{Color32, FontFamily, RichText, Sense};
 use std::time::Duration;
 
@@ -55,6 +55,16 @@ pub struct YoinkApp {
     /// to egui's own `safe_area_insets` (which only cover iOS today).
     pub safe_top: f32,
     pub safe_bottom: f32,
+    /// Resolved metadata for the current URL (title/uploader/duration), shown as
+    /// a card above the options once analysis finishes.
+    info: Option<VideoInfo>,
+    /// A short message when analysis failed, shown in place of the card.
+    info_error: Option<String>,
+    /// True while a metadata request is in flight.
+    analyzing: bool,
+    /// The last URL we asked the engine to analyze, so each distinct link is
+    /// analyzed once rather than on every keystroke.
+    last_analyzed: String,
     /// Display family for headings, so a theme toggle can re-apply the style.
     /// Desktop passes Gloock; mobile passes its own (Proportional for now).
     heading_family: FontFamily,
@@ -79,6 +89,10 @@ impl Default for YoinkApp {
             check_updates: true,
             safe_top: 0.0,
             safe_bottom: 0.0,
+            info: None,
+            info_error: None,
+            analyzing: false,
+            last_analyzed: String::new(),
             heading_family: FontFamily::Proportional,
         }
     }
@@ -176,8 +190,9 @@ impl YoinkApp {
                 ui.add_space(12.0);
             });
 
-        // Only the queue needs to animate (live progress); keep the rest idle.
-        if self.tab == Tab::Cola {
+        // Keep animating only when something is live: the queue's progress, or a
+        // metadata analysis on Inicio. Everything else stays idle.
+        if self.tab == Tab::Cola || (self.tab == Tab::Inicio && self.analyzing) {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
     }
@@ -185,14 +200,34 @@ impl YoinkApp {
     // ---- Inicio -----------------------------------------------------------
 
     fn inicio(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
-        ui.add(
+        let resp = ui.add(
             egui::TextEdit::singleline(&mut self.url)
                 .hint_text("Pega un enlace o busca…")
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(12.0);
 
-        if self.url.trim().is_empty() {
+        // Fold in any analysis result that finished since the last frame.
+        if let Some(result) = engine.take_info() {
+            self.analyzing = false;
+            match result {
+                Ok(info) => {
+                    self.info = Some(info);
+                    self.info_error = None;
+                }
+                Err(msg) => {
+                    self.info = None;
+                    self.info_error = Some(msg);
+                }
+            }
+        }
+
+        let trimmed = self.url.trim().to_string();
+        if trimmed.is_empty() {
+            self.info = None;
+            self.info_error = None;
+            self.analyzing = false;
+            self.last_analyzed.clear();
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
                 ui.heading("Listo para descargar");
@@ -207,6 +242,20 @@ impl YoinkApp {
             });
             return;
         }
+
+        // Analyze a new link once it looks like a URL and we're not mid-edit, so
+        // typing doesn't fire a yt-dlp probe per keystroke. A shared or pasted
+        // URL arrives unfocused and triggers right away.
+        let is_url = trimmed.starts_with("http://") || trimmed.starts_with("https://");
+        if is_url && trimmed != self.last_analyzed && !resp.has_focus() {
+            self.last_analyzed = trimmed.clone();
+            self.info = None;
+            self.info_error = None;
+            self.analyzing = true;
+            engine.request_info(&trimmed);
+        }
+
+        self.info_card(ui);
 
         // Vídeo / Audio segmented control.
         ui.columns(2, |cols| {
@@ -279,6 +328,48 @@ impl YoinkApp {
         {
             engine.start_download(self.url.trim());
             self.tab = Tab::Cola;
+        }
+    }
+
+    /// The metadata card above the options: a spinner while analyzing, the
+    /// resolved title + uploader · duration once ready, or a short error.
+    fn info_card(&self, ui: &mut egui::Ui) {
+        if self.analyzing {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Analizando enlace…").color(ui.visuals().weak_text_color()),
+                    );
+                });
+            });
+            ui.add_space(12.0);
+        } else if let Some(info) = &self.info {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let title = if info.title.is_empty() { "Enlace listo" } else { &info.title };
+                ui.label(RichText::new(title).strong().size(15.0));
+                let meta = match (info.uploader.is_empty(), info.duration.is_empty()) {
+                    (false, false) => format!("{} · {}", info.uploader, info.duration),
+                    (false, true) => info.uploader.clone(),
+                    (true, false) => info.duration.clone(),
+                    (true, true) => String::new(),
+                };
+                if !meta.is_empty() {
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(meta).color(ui.visuals().weak_text_color()));
+                }
+            });
+            ui.add_space(12.0);
+        } else if let Some(err) = &self.info_error {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let warn = ui.visuals().warn_fg_color;
+                ui.label(RichText::new(err).color(warn));
+            });
+            ui.add_space(12.0);
         }
     }
 

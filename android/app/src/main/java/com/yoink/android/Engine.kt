@@ -16,6 +16,9 @@ object Engine {
     var ready = false
 
     private val io = Executors.newSingleThreadExecutor()
+    // Metadata lookups run off their own thread so analyzing a link never queues
+    // behind an in-flight download.
+    private val meta = Executors.newSingleThreadExecutor()
 
     // Implemented in Rust (libyoink_android.so).
     @JvmStatic
@@ -31,12 +34,64 @@ object Engine {
     @JvmStatic
     external fun nativeSharedUrl(url: String)
 
+    // Hands the Rust UI a finished metadata lookup. On failure ok=false and
+    // title carries the error message (see requestInfo).
+    @JvmStatic
+    external fun nativeInfo(ok: Boolean, title: String, uploader: String, durationSec: Int, thumbnail: String)
+
     // Convenience so Kotlin-side events also surface in the UI.
     fun report(pct: Int, line: String) {
         try {
             nativeProgress(pct, line)
         } catch (t: Throwable) {
             Log.e("yoink", "nativeProgress failed", t)
+        }
+    }
+
+    // Blocks until the engine finishes its one-time init (unpacking Python +
+    // updating yt-dlp), or the timeout. Analysis fired at share/launch time
+    // would otherwise race that init and fail.
+    private fun waitUntilReady(timeoutMs: Long = 45_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!ready && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(200)
+            } catch (e: InterruptedException) {
+                return ready
+            }
+        }
+        return ready
+    }
+
+    // Called from Rust when a link needs analyzing (metadata card on Inicio).
+    @JvmStatic
+    fun requestInfo(url: String) {
+        meta.execute {
+            if (!waitUntilReady()) {
+                nativeInfoSafe(false, "el motor aún no está listo", "", 0, "")
+                return@execute
+            }
+            try {
+                val info = YoutubeDL.getInstance().getInfo(url)
+                nativeInfoSafe(
+                    true,
+                    info.title ?: "",
+                    info.uploader ?: "",
+                    info.duration,
+                    info.thumbnail ?: "",
+                )
+            } catch (e: Exception) {
+                Log.e("yoink", "getInfo failed", e)
+                nativeInfoSafe(false, "no se pudo analizar el enlace", "", 0, "")
+            }
+        }
+    }
+
+    private fun nativeInfoSafe(ok: Boolean, title: String, uploader: String, dur: Int, thumb: String) {
+        try {
+            nativeInfo(ok, title, uploader, dur, thumb)
+        } catch (t: Throwable) {
+            Log.e("yoink", "nativeInfo failed", t)
         }
     }
 

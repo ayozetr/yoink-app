@@ -9,10 +9,10 @@
 
 use eframe::egui;
 use jni::objects::{GlobalRef, JClass, JString, JValue};
-use jni::sys::{jint, JNI_VERSION_1_6};
+use jni::sys::{jboolean, jint, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
-use yoink_ui::{theme, DownloadEngine, YoinkApp};
+use yoink_ui::{theme, DownloadEngine, VideoInfo, YoinkApp};
 
 /// Cached JVM and a global ref to the Kotlin `Engine` class, captured in
 /// `JNI_OnLoad` (the one place `FindClass` resolves app classes correctly).
@@ -33,6 +33,10 @@ static SHARED_URL: Mutex<Option<String>> = Mutex::new(None);
 /// The egui context, cached at startup so a share that arrives while the app is
 /// idle in the foreground can wake the UI (`request_repaint`) to consume it.
 static CTX: OnceLock<egui::Context> = OnceLock::new();
+/// A finished metadata lookup (`Engine.requestInfo` -> youtubedl-android
+/// `getInfo`), read once by the UI: `Ok` with the resolved info or `Err` with a
+/// short message. `None` while a lookup runs or none was made.
+static INFO_RESULT: Mutex<Option<Result<VideoInfo, String>>> = Mutex::new(None);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -50,10 +54,16 @@ struct JniEngine;
 
 impl DownloadEngine for JniEngine {
     fn start_download(&self, url: &str) {
-        trigger_download(url);
+        call_engine_string(url, "startDownload");
     }
     fn progress_lines(&self) -> Vec<String> {
         PROGRESS.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+    fn request_info(&self, url: &str) {
+        call_engine_string(url, "requestInfo");
+    }
+    fn take_info(&self) -> Option<Result<VideoInfo, String>> {
+        INFO_RESULT.lock().ok().and_then(|mut g| g.take())
     }
 }
 
@@ -140,8 +150,54 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSharedUrl<'l>(
     }
 }
 
-/// Ask the Kotlin engine to start a download. Runs on the egui thread.
-fn trigger_download(url: &str) {
+/// Format a runtime in seconds as `m:ss` or `h:mm:ss`; empty if unknown.
+fn format_duration(secs: jint) -> String {
+    if secs <= 0 {
+        return String::new();
+    }
+    let s = secs as u32;
+    let (h, m, sec) = (s / 3600, (s % 3600) / 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{sec:02}")
+    } else {
+        format!("{m}:{sec:02}")
+    }
+}
+
+/// Called from Kotlin (`Engine.requestInfo`) with a finished metadata lookup:
+/// `ok` carries the result, and on failure `title` holds the error message.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    ok: jboolean,
+    title: JString<'l>,
+    uploader: JString<'l>,
+    duration: jint,
+    _thumbnail: JString<'l>,
+) {
+    let title: String = env.get_string(&title).map(Into::into).unwrap_or_default();
+    let uploader: String = env.get_string(&uploader).map(Into::into).unwrap_or_default();
+    let result = if ok != 0 {
+        Ok(VideoInfo {
+            title,
+            uploader,
+            duration: format_duration(duration),
+        })
+    } else {
+        Err(title)
+    };
+    if let Ok(mut r) = INFO_RESULT.lock() {
+        *r = Some(result);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Call a `static void Engine.<method>(String)` with `url`. Runs on the egui
+/// thread; used for both `startDownload` and `requestInfo`.
+fn call_engine_string(url: &str, method: &str) {
     let (Some(vm), Some(engine)) = (JVM.get(), ENGINE_CLASS.get()) else {
         push_progress("[ERR] JNI no inicializado (JNI_OnLoad)".into());
         return;
@@ -161,12 +217,12 @@ fn trigger_download(url: &str) {
     let class = unsafe { JClass::from_raw(engine.as_raw()) };
     let res = env.call_static_method(
         &class,
-        "startDownload",
+        method,
         "(Ljava/lang/String;)V",
         &[JValue::Object(&jurl)],
     );
     if res.is_err() {
-        push_progress("[ERR] fallo al invocar Engine.startDownload".into());
+        push_progress(format!("[ERR] fallo al invocar Engine.{method}"));
     }
 }
 
