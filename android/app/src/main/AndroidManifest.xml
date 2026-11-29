@@ -10,10 +10,13 @@
         android:extractNativeLibs="true"
         android:allowBackup="false">
 
-        <!-- egui runs in a NativeActivity; android.app.lib_name points at the Rust .so -->
+        <!-- egui runs in a NativeActivity; MainActivity is a thin subclass that
+             only reads the "Compartir a Yoink" (ACTION_SEND) intent. The Rust
+             .so is still loaded via the android.app.lib_name meta-data. -->
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|density|uiMode">
             <meta-data
                 android:name="android.app.lib_name"
@@ -21,6 +24,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Compartir a Yoink: another app shares a link via the share sheet. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
     </application>

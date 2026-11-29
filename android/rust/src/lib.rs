@@ -26,6 +26,13 @@ static PROGRESS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// bar heights from resources and hands them here; the UI insets its chrome out
 /// from under them.
 static INSETS_PX: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
+/// A URL shared into Yoink from another app (the "Compartir a Yoink" flow),
+/// pushed from `MainActivity` on ACTION_SEND and consumed by the UI on the next
+/// frame. `None` once there is nothing pending.
+static SHARED_URL: Mutex<Option<String>> = Mutex::new(None);
+/// The egui context, cached at startup so a share that arrives while the app is
+/// idle in the foreground can wake the UI (`request_repaint`) to consume it.
+static CTX: OnceLock<egui::Context> = OnceLock::new();
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -106,6 +113,33 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInsets(
     }
 }
 
+/// Called from Kotlin (`MainActivity`) when a URL is shared into Yoink
+/// (`Intent.ACTION_SEND`). Stashed for the UI to pick up on its next frame.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeSharedUrl<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    url: JString<'l>,
+) {
+    let text: String = match env.get_string(&url) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    if let Ok(mut g) = SHARED_URL.lock() {
+        *g = Some(text);
+    }
+    // The app may be idle in the foreground (no animation running), so nudge the
+    // UI to render a frame and pick the URL up. (On a cold-start share the
+    // context isn't set yet; the first frame consumes the URL regardless.)
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
 /// Ask the Kotlin engine to start a download. Runs on the egui thread.
 fn trigger_download(url: &str) {
     let (Some(vm), Some(engine)) = (JVM.get(), ENGINE_CLASS.get()) else {
@@ -152,6 +186,12 @@ impl eframe::App for AndroidApp {
             self.screen.safe_top = g.0 / ppp;
             self.screen.safe_bottom = g.1 / ppp;
         }
+        // A URL shared in from another app jumps us to Inicio with it prefilled.
+        if let Ok(mut g) = SHARED_URL.lock() {
+            if let Some(url) = g.take() {
+                self.screen.open_shared_url(url);
+            }
+        }
         self.screen.ui(ui, &self.engine);
     }
 }
@@ -172,6 +212,7 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx, true, egui::FontFamily::Proportional);
+            let _ = CTX.set(cc.egui_ctx.clone());
             Ok(Box::new(AndroidApp::default()))
         }),
     );

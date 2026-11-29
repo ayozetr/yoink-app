@@ -26,6 +26,11 @@ object Engine {
     @JvmStatic
     external fun nativeInsets(statusPx: Int, navPx: Int)
 
+    // Hands the Rust UI a URL shared into Yoink from another app (ACTION_SEND);
+    // the UI jumps to Inicio with it prefilled (see MainActivity).
+    @JvmStatic
+    external fun nativeSharedUrl(url: String)
+
     // Convenience so Kotlin-side events also surface in the UI.
     fun report(pct: Int, line: String) {
         try {

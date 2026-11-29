@@ -94,6 +94,16 @@ impl YoinkApp {
         }
     }
 
+    /// Jump to Inicio with a URL handed in from outside the UI — the Android
+    /// "Compartir a Yoink" share intent today, and the desktop `yoink://`
+    /// deep-link / "Send to Yoink" extension later. It only prefills the field
+    /// and surfaces the screen; the user still reviews the options and taps
+    /// Descargar, matching the agreed share-sheet mockup.
+    pub fn open_shared_url(&mut self, url: impl Into<String>) {
+        self.url = url.into();
+        self.tab = Tab::Inicio;
+    }
+
     /// Render one frame into the root `Ui` that eframe 0.37 hands to
     /// `eframe::App::ui`. Platform-agnostic: desktop and Android both call this.
     pub fn ui(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
