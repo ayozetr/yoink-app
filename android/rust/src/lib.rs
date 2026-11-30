@@ -130,6 +130,20 @@ impl DownloadEngine for JniEngine {
     fn search(&self, query: &str, source: &str) {
         call_engine_string(&format!("{source}\u{1f}{query}"), "search");
     }
+    fn take_logo(&self) -> Option<(u32, u32, Vec<u8>)> {
+        type LogoRgba = (u32, u32, Vec<u8>);
+        /// The bundled Yoink logo (same PNG the desktop ships), decoded to RGBA
+        /// once and cached.
+        const LOGO_PNG: &[u8] = include_bytes!("../../../desktop/assets/icon.png");
+        static LOGO: OnceLock<Option<LogoRgba>> = OnceLock::new();
+        LOGO.get_or_init(|| {
+            image::load_from_memory(LOGO_PNG).ok().map(|img| {
+                let rgba = img.to_rgba8();
+                (rgba.width(), rgba.height(), rgba.into_raw())
+            })
+        })
+        .clone()
+    }
     fn take_search(&self) -> Option<Vec<yoink_ui::SearchHit>> {
         let json = SEARCH_RESULTS.lock().ok().and_then(|mut g| g.take())?;
         let v: serde_json::Value = serde_json::from_str(&json).ok()?;

@@ -160,4 +160,11 @@ pub trait DownloadEngine {
     fn take_search(&self) -> Option<Vec<SearchHit>> {
         None
     }
+
+    /// The app's brand logo as `(width, height, row-major RGBA8)`, for the Inicio
+    /// header. The UI loads it into a texture once. Default: none (a drawn mark is
+    /// used instead).
+    fn take_logo(&self) -> Option<(u32, u32, Vec<u8>)> {
+        None
+    }
 }

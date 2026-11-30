@@ -3436,6 +3436,7 @@ dependencies = [
  "base64 0.23.1",
  "eframe",
  "egui",
+ "image",
  "jni 0.21.1",
  "log",
  "minisign-verify",

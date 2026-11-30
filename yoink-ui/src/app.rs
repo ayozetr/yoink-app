@@ -82,6 +82,8 @@ pub struct YoinkApp {
     /// The current URL's thumbnail, uploaded as a texture once its pixels
     /// arrive from the engine. Cleared whenever the URL changes.
     thumbnail: Option<egui::TextureHandle>,
+    /// The brand logo texture (Inicio header), loaded once from the engine.
+    logo_tex: Option<egui::TextureHandle>,
     /// True while a metadata request is in flight.
     analyzing: bool,
     /// The last URL we asked the engine to analyze, so each distinct link is
@@ -137,6 +139,7 @@ impl Default for YoinkApp {
             info: None,
             info_error: None,
             thumbnail: None,
+            logo_tex: None,
             analyzing: false,
             last_analyzed: String::new(),
             search_source: "youtube".to_string(),
@@ -274,6 +277,21 @@ impl YoinkApp {
         let accent = ui.visuals().hyperlink_color;
         let dim = ui.visuals().weak_text_color();
 
+        // Load the brand logo once (the platform hands over decoded RGBA).
+        if self.logo_tex.is_none() {
+            if let Some((w, h, rgba)) = engine.take_logo() {
+                let (w, h) = (w as usize, h as usize);
+                if w > 0 && h > 0 && rgba.len() == w * h * 4 {
+                    let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                    self.logo_tex = Some(ui.ctx().load_texture(
+                        "yoink_logo",
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
+            }
+        }
+
         // On an edge-to-edge platform (Android 15+ targetSdk 35 draws under the
         // status/navigation bars), keep our chrome clear of them. Zero on desktop.
         let insets = ui.ctx().input(|i| i.safe_area_insets()).0;
@@ -289,25 +307,29 @@ impl YoinkApp {
                 ui.add_space(10.0 + pad_top);
                 ui.horizontal(|ui| {
                     ui.add_space(side_gutter);
-                    // Brand mark on Inicio: an accent rounded square with a drawn
-                    // eighth note (no font/asset dependency), like the mockup.
+                    // Brand mark on Inicio: the real Yoink logo once it's loaded,
+                    // otherwise a drawn eighth note (no font/asset dependency).
                     if self.tab == Tab::Inicio {
-                        let sz = 32.0;
-                        let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(sz, sz), Sense::hover());
-                        let p = ui.painter();
-                        p.rect_filled(rect, egui::CornerRadius::same(9), accent);
-                        let c = rect.center();
-                        let w = egui::Color32::WHITE;
-                        p.circle_filled(egui::pos2(c.x - 4.0, c.y + 6.0), 4.2, w);
-                        p.line_segment(
-                            [egui::pos2(c.x, c.y + 6.0), egui::pos2(c.x, c.y - 8.0)],
-                            egui::Stroke::new(2.2, w),
-                        );
-                        p.line_segment(
-                            [egui::pos2(c.x, c.y - 8.0), egui::pos2(c.x + 6.0, c.y - 4.0)],
-                            egui::Stroke::new(2.2, w),
-                        );
+                        let sz = 34.0;
+                        if let Some(tex) = &self.logo_tex {
+                            ui.add(egui::Image::new((tex.id(), egui::vec2(sz, sz))));
+                        } else {
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(sz, sz), Sense::hover());
+                            let p = ui.painter();
+                            p.rect_filled(rect, egui::CornerRadius::same(9), accent);
+                            let c = rect.center();
+                            let w = egui::Color32::WHITE;
+                            p.circle_filled(egui::pos2(c.x - 4.0, c.y + 6.0), 4.2, w);
+                            p.line_segment(
+                                [egui::pos2(c.x, c.y + 6.0), egui::pos2(c.x, c.y - 8.0)],
+                                egui::Stroke::new(2.2, w),
+                            );
+                            p.line_segment(
+                                [egui::pos2(c.x, c.y - 8.0), egui::pos2(c.x + 6.0, c.y - 4.0)],
+                                egui::Stroke::new(2.2, w),
+                            );
+                        }
                         ui.add_space(10.0);
                     }
                     ui.heading(match self.tab {
