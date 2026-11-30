@@ -77,7 +77,13 @@ object Engine {
     // it's invoked from the download worker. Returns the matched "artist - title"
     // or an empty string when nothing was tagged.
     @JvmStatic
-    external fun nativeAutotag(path: String, source: String, wantLyrics: Boolean): String
+    external fun nativeAutotag(
+        path: String,
+        source: String,
+        wantLyrics: Boolean,
+        musicFolders: Boolean,
+        downloadDir: String,
+    ): String
 
     // Music source for a URL ("spotify"/"deezer"/"apple"/"tidal"/"amazon") or ""
     // when it is not a resolvable music link. Pure/fast (no network) in Rust.
@@ -107,6 +113,8 @@ object Engine {
         isrc: String,
         coverUrl: String,
         wantLyrics: Boolean,
+        musicFolders: Boolean,
+        downloadDir: String,
     ): String
 
     // One resolved music-import track.
@@ -406,6 +414,7 @@ object Engine {
         embedChapters: Boolean,
         embedLyrics: Boolean,
         poToken: Boolean,
+        musicFolders: Boolean,
     ) {
         io.execute {
             if (!waitUntilReady()) {
@@ -425,7 +434,7 @@ object Engine {
                 }
                 for (t in m.tracks) {
                     downloadMusicTrack(
-                        t, audioFormat, audioBitrate, embedLyrics, poToken,
+                        t, audioFormat, audioBitrate, embedLyrics, poToken, musicFolders,
                         Queue.start("${t.artists} - ${t.title}"),
                     )
                 }
@@ -480,7 +489,9 @@ object Engine {
                 if (newest != null && audioOnly) {
                     try {
                         Queue.update(queued, 100, "⋯")
-                        val matched = nativeAutotag(newest.absolutePath, "auto", embedLyrics)
+                        val matched = nativeAutotag(
+                            newest.absolutePath, "auto", embedLyrics, musicFolders, dir.absolutePath,
+                        )
                         if (matched.isNotEmpty()) Log.i("yoink", "autotag: $matched")
                     } catch (t: Throwable) {
                         Log.w("yoink", "autotag failed", t)
@@ -505,6 +516,7 @@ object Engine {
         audioBitrate: String,
         embedLyrics: Boolean,
         poToken: Boolean,
+        musicFolders: Boolean,
         queued: Queue.Item,
     ) {
         try {
@@ -541,6 +553,7 @@ object Engine {
                     val ok = nativeTagWith(
                         newest.absolutePath, track.title, track.artists, track.album,
                         track.year, track.isrc, track.coverUrl, embedLyrics,
+                        musicFolders, dir.absolutePath,
                     )
                     Log.i("yoink", "tagWith ${track.artists} - ${track.title}: $ok")
                 } catch (t: Throwable) {

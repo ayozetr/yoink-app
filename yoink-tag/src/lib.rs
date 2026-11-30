@@ -8,6 +8,8 @@
 //! catalogue lookups are Apple Music, Deezer and MusicBrainz; lyrics come from
 //! LRCLIB. The .nfo sidecar and music-folder relocation live in the apply route.
 
+pub mod library;
+
 use lofty::config::WriteOptions;
 use lofty::file::TaggedFileExt;
 use lofty::picture::{MimeType, Picture, PictureType};

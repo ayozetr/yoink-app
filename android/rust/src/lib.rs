@@ -454,7 +454,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZ)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZ)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -466,6 +466,7 @@ fn trigger_download(req: &DownloadRequest) {
             JValue::Bool(req.embed_chapters as jboolean),
             JValue::Bool(req.lyrics as jboolean),
             JValue::Bool(req.po_token as jboolean),
+            JValue::Bool(req.music_folders as jboolean),
         ],
     );
     if res.is_err() {
@@ -491,7 +492,13 @@ fn block_on<F: std::future::Future>(fut: F) -> Option<F::Output> {
         .map(|rt| rt.block_on(fut))
 }
 
-fn run_autotag(path: &str, source: &str, want_lyrics: bool) -> String {
+fn run_autotag(
+    path: &str,
+    source: &str,
+    want_lyrics: bool,
+    music_folders: bool,
+    download_dir: &str,
+) -> String {
     use yoink_tag::{
         embed_lyrics, fetch_cover, fetch_lyrics, guess_from_filename, probe_duration,
         search_catalogue, write_lrc, write_tags, ApplyFields,
@@ -545,6 +552,16 @@ fn run_autotag(path: &str, source: &str, want_lyrics: bool) -> String {
                 let _ = write_lrc(path, synced);
             }
         }
+        // Relocate the tagged file (+ its .lrc) into <dir>/<Artist>/<Album>/.
+        if music_folders && !ca.is_empty() && !download_dir.is_empty() {
+            yoink_tag::library::organize_into_library(
+                std::path::Path::new(path),
+                &ca,
+                calbum.as_deref().unwrap_or(""),
+                &ct,
+                std::path::Path::new(download_dir),
+            );
+        }
         if ca.is_empty() {
             ct
         } else {
@@ -563,9 +580,12 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
     path: JString<'l>,
     source: JString<'l>,
     want_lyrics: jboolean,
+    music_folders: jboolean,
+    download_dir: JString<'l>,
 ) -> jni::sys::jstring {
     let path: String = env.get_string(&path).map(Into::into).unwrap_or_default();
     let source: String = env.get_string(&source).map(Into::into).unwrap_or_default();
+    let download_dir: String = env.get_string(&download_dir).map(Into::into).unwrap_or_default();
     if path.is_empty() {
         return std::ptr::null_mut();
     }
@@ -574,7 +594,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
     } else {
         source
     };
-    let status = run_autotag(&path, &source, want_lyrics != 0);
+    let status = run_autotag(&path, &source, want_lyrics != 0, music_folders != 0, &download_dir);
     match env.new_string(status) {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -654,6 +674,8 @@ fn tag_with(
     isrc: &str,
     cover_url: &str,
     want_lyrics: bool,
+    music_folders: bool,
+    download_dir: &str,
 ) -> bool {
     use yoink_tag::{
         embed_lyrics, fetch_cover, fetch_lyrics, probe_duration, write_lrc, write_tags, ApplyFields,
@@ -690,6 +712,16 @@ fn tag_with(
                 let _ = write_lrc(path, synced);
             }
         }
+        // Relocate the tagged file (+ its .lrc) into <dir>/<Artist>/<Album>/.
+        if music_folders && !artist.is_empty() && !download_dir.is_empty() {
+            yoink_tag::library::organize_into_library(
+                std::path::Path::new(path),
+                artist,
+                album,
+                title,
+                std::path::Path::new(download_dir),
+            );
+        }
         true
     })
     .unwrap_or(false)
@@ -710,6 +742,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
     isrc: JString<'l>,
     cover_url: JString<'l>,
     want_lyrics: jboolean,
+    music_folders: jboolean,
+    download_dir: JString<'l>,
 ) -> jni::sys::jstring {
     let g = |s: &JString<'l>, env: &mut JNIEnv<'l>| -> String {
         env.get_string(s).map(Into::into).unwrap_or_default()
@@ -721,6 +755,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
     let year = g(&year, &mut env);
     let isrc = g(&isrc, &mut env);
     let cover_url = g(&cover_url, &mut env);
+    let download_dir = g(&download_dir, &mut env);
     let ok = !path.is_empty()
         && tag_with(
             &path,
@@ -731,6 +766,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
             &isrc,
             &cover_url,
             want_lyrics != 0,
+            music_folders != 0,
+            &download_dir,
         );
     env.new_string(if ok { "ok" } else { "" })
         .map(JString::into_raw)

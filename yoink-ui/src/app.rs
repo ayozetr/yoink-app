@@ -496,6 +496,7 @@ impl YoinkApp {
             embed_chapters: self.embed_chapters,
             lyrics: self.fetch_lyrics,
             po_token: self.po_token,
+            music_folders: self.music_folders,
         }
     }
 

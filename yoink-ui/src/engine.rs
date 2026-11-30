@@ -59,6 +59,8 @@ pub struct DownloadRequest<'a> {
     pub lyrics: bool,
     /// Mint + attach a YouTube PO token for this download (Android only).
     pub po_token: bool,
+    /// Relocate the finished audio into `<dir>/<Artist>/<Album>/` (Android only).
+    pub music_folders: bool,
 }
 
 /// A platform's download engine, as the shared UI sees it.
