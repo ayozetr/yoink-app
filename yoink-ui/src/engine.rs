@@ -57,6 +57,8 @@ pub struct DownloadRequest<'a> {
     /// engine decides whether to act on it (Android does; the desktop tags via
     /// its backend and ignores this).
     pub lyrics: bool,
+    /// Mint + attach a YouTube PO token for this download (Android only).
+    pub po_token: bool,
 }
 
 /// A platform's download engine, as the shared UI sees it.

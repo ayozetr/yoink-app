@@ -52,6 +52,10 @@ pub struct YoinkApp {
     pub music_folders: bool,
     pub fetch_lyrics: bool,
     pub check_updates: bool,
+    /// Mint a YouTube PO token in a WebView to clear the "confirm you're not a
+    /// bot" wall (Android only; opt-in, like the desktop's auto mode). The engine
+    /// decides whether to act on it.
+    pub po_token: bool,
     /// System-bar insets in points, set by the platform wrapper each frame (the
     /// status bar at the top, the gesture/navigation bar at the bottom). Android
     /// fills these from its content rect; desktop and web leave them at 0. Added
@@ -97,6 +101,7 @@ impl Default for YoinkApp {
             music_folders: true,
             fetch_lyrics: true,
             check_updates: true,
+            po_token: false,
             safe_top: 0.0,
             safe_bottom: 0.0,
             info: None,
@@ -137,6 +142,7 @@ impl YoinkApp {
             b(self.fetch_lyrics).to_string(),
             b(self.check_updates).to_string(),
             self.lang.code().to_string(),
+            b(self.po_token).to_string(),
         ]
         .join("\u{1f}")
     }
@@ -178,6 +184,7 @@ impl YoinkApp {
         if let Some(l) = Lang::from_code(get(12)) {
             self.lang = l;
         }
+        self.po_token = bool_at(13, self.po_token);
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -455,6 +462,7 @@ impl YoinkApp {
             embed_subs: self.embed_subs,
             embed_chapters: self.embed_chapters,
             lyrics: self.fetch_lyrics,
+            po_token: self.po_token,
         }
     }
 
@@ -629,6 +637,7 @@ impl YoinkApp {
 
         section(ui, &tl(self.lang, "m.sec.app").to_uppercase());
         toggle_row(ui, tl(self.lang, "set.updates"), &mut self.check_updates);
+        toggle_row(ui, tl(self.lang, "m.set.po_token"), &mut self.po_token);
 
         ui.add_space(16.0);
         ui.vertical_centered(|ui| {

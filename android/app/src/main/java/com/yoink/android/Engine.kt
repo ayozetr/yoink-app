@@ -182,13 +182,16 @@ object Engine {
     }
 
     // Run a yt-dlp search and return its raw "-J --flat-playlist" JSON for the
-    // Rust scorer. Empty on failure.
-    private fun searchJson(query: String): String {
+    // Rust scorer. Empty on failure. ytsearch is YouTube, so a PO token applies.
+    private fun searchJson(query: String, poToken: Boolean): String {
         return try {
             val req = YoutubeDLRequest(query)
             req.addOption("-J")
             req.addOption("--flat-playlist")
             req.addOption("--no-warnings")
+            PoTokenMinter.youtubeArgs(App.appContext, poToken)?.let {
+                req.addOption("--extractor-args", it)
+            }
             YoutubeDL.getInstance().execute(req).out ?: ""
         } catch (e: Exception) {
             Log.w("yoink", "search failed", e)
@@ -198,9 +201,9 @@ object Engine {
 
     // Find the best YouTube source for a resolved track: a tight top-5 search,
     // widening to top-10, each ranked by the shared scorer. "" if none matches.
-    private fun findYoutubeSource(track: TrackMeta): String {
+    private fun findYoutubeSource(track: TrackMeta, poToken: Boolean): String {
         for (n in intArrayOf(5, 10)) {
-            val json = searchJson("ytsearch$n:${track.title} ${track.artists}")
+            val json = searchJson("ytsearch$n:${track.title} ${track.artists}", poToken)
             val url = try {
                 nativeBestMatch(json, track.title, track.artists, track.durationMs)
             } catch (t: Throwable) {
@@ -350,6 +353,7 @@ object Engine {
         embedSubs: Boolean,
         embedChapters: Boolean,
         embedLyrics: Boolean,
+        poToken: Boolean,
     ) {
         io.execute {
             if (!waitUntilReady()) {
@@ -369,7 +373,7 @@ object Engine {
                 }
                 for (t in m.tracks) {
                     downloadMusicTrack(
-                        t, audioFormat, audioBitrate, embedLyrics,
+                        t, audioFormat, audioBitrate, embedLyrics, poToken,
                         Queue.start("${t.artists} - ${t.title}"),
                     )
                 }
@@ -386,6 +390,9 @@ object Engine {
                 dir.mkdirs()
                 val req = YoutubeDLRequest(url)
                 req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
+                PoTokenMinter.extractorArgs(App.appContext, poToken, url)?.let {
+                    req.addOption("--extractor-args", it)
+                }
                 if (audioOnly) {
                     req.addOption("-x")
                     req.addOption("--audio-format", audioFormat)
@@ -449,6 +456,7 @@ object Engine {
         audioFormat: String,
         audioBitrate: String,
         embedLyrics: Boolean,
+        poToken: Boolean,
         queued: Queue.Item,
     ) {
         try {
@@ -459,7 +467,7 @@ object Engine {
             dir.mkdirs()
             Queue.update(queued, 0, "buscando fuente…")
             report(0, "buscando fuente para: ${track.artists} - ${track.title}")
-            val src = findYoutubeSource(track)
+            val src = findYoutubeSource(track, poToken)
             if (src.isEmpty()) {
                 Queue.fail(queued, "sin coincidencia en YouTube")
                 report(-1, "sin coincidencia: ${track.artists} - ${track.title}")
@@ -467,6 +475,10 @@ object Engine {
             }
             val req = YoutubeDLRequest(src)
             req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
+            // The source is a YouTube video, so attach the PO token too.
+            PoTokenMinter.youtubeArgs(App.appContext, poToken)?.let {
+                req.addOption("--extractor-args", it)
+            }
             req.addOption("-x")
             req.addOption("--audio-format", audioFormat)
             val kbps = audioBitrate.filter { it.isDigit() }

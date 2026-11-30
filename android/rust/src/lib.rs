@@ -425,7 +425,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZ)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZ)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -436,6 +436,7 @@ fn trigger_download(req: &DownloadRequest) {
             JValue::Bool(req.embed_subs as jboolean),
             JValue::Bool(req.embed_chapters as jboolean),
             JValue::Bool(req.lyrics as jboolean),
+            JValue::Bool(req.po_token as jboolean),
         ],
     );
     if res.is_err() {

@@ -164,6 +164,8 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("m.sec.app", En) => "App",
         ("m.field.bitrate", Es) => "Bitrate",
         ("m.field.bitrate", En) => "Bitrate",
+        ("m.set.po_token", Es) => "Token PO de YouTube (anti-bot)",
+        ("m.set.po_token", En) => "YouTube PO token (anti-bot)",
         ("tab.inicio", Es) => "Inicio",
         ("tab.inicio", En) => "Home",
         ("tab.cola", Es) => "Cola",

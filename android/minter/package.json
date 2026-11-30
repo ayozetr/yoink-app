@@ -1,0 +1,17 @@
+{
+  "name": "yoink-android-minter",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "PO-token minter (bgutils-js) bundled for the Yoink Android app's offscreen WebView",
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "bgutils-js": "4.0.3"
+  },
+  "devDependencies": {
+    "vite": "6.0.7"
+  }
+}
