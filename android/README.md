@@ -114,8 +114,10 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       picker, so instead egui lists directories under shared storage with
       `std::fs` (All-files access) and the user navigates + "use this folder".
       Verified a download lands in the chosen folder.
-- [ ] Music-folder relocation (`Artist/Album`) after tagging (the yoink-core
-      layout step; the folder picker it needed is done).
+- [x] Music-folder relocation: with "music folders" on, a tagged audio file is
+      moved into `<download dir>/<Artist>/<Album>/<Title>.ext` (+ its `.lrc`),
+      reusing the backend's layout logic (now in `yoink-tag::library`). `.nfo`
+      sidecars stay off mobile. Verified on the emulator.
 - VR immersive handling and `.nfo` sidecars are intentionally out of scope on
   mobile (headset playback / media-server workflows); revisit only on request.
 - [ ] APK self-update from GitHub releases + minisign verification
