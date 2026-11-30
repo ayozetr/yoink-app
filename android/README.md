@@ -107,12 +107,17 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       (shared `yoink-tag`). Each track is its own queue item. Verified on the
       emulator: a Deezer track (tagged with Deezer's album + ISRC + cover) and a
       5-track Deezer album (all tracks matched, downloaded and tagged).
-- [ ] Music-folder relocation (`Artist/Album`) after tagging, once the SAF
-      folder-picker lands.
+- [x] Download-folder picker: choose where downloads go (persisted; default
+      Download/Yoink). It's an **in-app** browser, not the system picker —
+      ACTION_OPEN_DOCUMENT_TREE backgrounds the NativeActivity and eframe 0.37
+      aborts (SIGABRT in android_main) when its GL surface is destroyed for the
+      picker, so instead egui lists directories under shared storage with
+      `std::fs` (All-files access) and the user navigates + "use this folder".
+      Verified a download lands in the chosen folder.
+- [ ] Music-folder relocation (`Artist/Album`) after tagging (the yoink-core
+      layout step; the folder picker it needed is done).
 - VR immersive handling and `.nfo` sidecars are intentionally out of scope on
   mobile (headset playback / media-server workflows); revisit only on request.
-- [ ] SAF folder-picker so the user can choose the download location (All-files
-      access to Download/Yoink already works)
 - [ ] APK self-update from GitHub releases + minisign verification
 - [x] PO-token handling (opt-in, like the desktop): an offscreen WebView mints a
       YouTube session PO token with bgutils-js (bundled from `android/minter` to
