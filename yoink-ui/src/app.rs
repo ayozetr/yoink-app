@@ -289,6 +289,27 @@ impl YoinkApp {
                 ui.add_space(10.0 + pad_top);
                 ui.horizontal(|ui| {
                     ui.add_space(side_gutter);
+                    // Brand mark on Inicio: an accent rounded square with a drawn
+                    // eighth note (no font/asset dependency), like the mockup.
+                    if self.tab == Tab::Inicio {
+                        let sz = 32.0;
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(sz, sz), Sense::hover());
+                        let p = ui.painter();
+                        p.rect_filled(rect, egui::CornerRadius::same(9), accent);
+                        let c = rect.center();
+                        let w = egui::Color32::WHITE;
+                        p.circle_filled(egui::pos2(c.x - 4.0, c.y + 6.0), 4.2, w);
+                        p.line_segment(
+                            [egui::pos2(c.x, c.y + 6.0), egui::pos2(c.x, c.y - 8.0)],
+                            egui::Stroke::new(2.2, w),
+                        );
+                        p.line_segment(
+                            [egui::pos2(c.x, c.y - 8.0), egui::pos2(c.x + 6.0, c.y - 4.0)],
+                            egui::Stroke::new(2.2, w),
+                        );
+                        ui.add_space(10.0);
+                    }
                     ui.heading(match self.tab {
                         Tab::Inicio => "Yoink",
                         Tab::Cola => tl(self.lang, "tab.cola"),
