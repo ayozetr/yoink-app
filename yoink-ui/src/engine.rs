@@ -44,6 +44,11 @@ pub struct VideoInfo {
     pub uploader: String,
     /// Preformatted runtime, e.g. "3:33" or "1:02:45"; empty if unknown.
     pub duration: String,
+    /// The source has subtitles of its own (automatic captions don't count):
+    /// without them the "embed subtitles" option is hidden.
+    pub has_subs: bool,
+    /// The source has a chapter list: without one the "chapters" option is hidden.
+    pub has_chapters: bool,
 }
 
 /// What the user chose on Inicio, handed to the engine so the download actually

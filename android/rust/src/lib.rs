@@ -281,6 +281,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
     uploader: JString<'l>,
     duration: jint,
     _thumbnail: JString<'l>,
+    has_subs: jboolean,
+    has_chapters: jboolean,
 ) {
     let title: String = env.get_string(&title).map(Into::into).unwrap_or_default();
     let uploader: String = env.get_string(&uploader).map(Into::into).unwrap_or_default();
@@ -289,6 +291,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
             title,
             uploader,
             duration: format_duration(duration),
+            has_subs: has_subs != 0,
+            has_chapters: has_chapters != 0,
         })
     } else {
         Err(title)

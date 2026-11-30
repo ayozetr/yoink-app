@@ -52,7 +52,15 @@ object Engine {
     // Hands the Rust UI a finished metadata lookup. On failure ok=false and
     // title carries the error message (see requestInfo).
     @JvmStatic
-    external fun nativeInfo(ok: Boolean, title: String, uploader: String, durationSec: Int, thumbnail: String)
+    external fun nativeInfo(
+        ok: Boolean,
+        title: String,
+        uploader: String,
+        durationSec: Int,
+        thumbnail: String,
+        hasSubs: Boolean,
+        hasChapters: Boolean,
+    )
 
     // Hands the Rust UI a decoded thumbnail: width×height row-major RGBA8 bytes.
     @JvmStatic
@@ -574,9 +582,44 @@ object Engine {
                     }
                     return@execute
                 }
-                val info = YoutubeDL.getInstance().getInfo(url)
-                val thumb = info.thumbnail ?: ""
-                nativeInfoSafe(true, info.title ?: "", info.uploader ?: "", info.duration, thumb)
+                // yt-dlp's own JSON rather than getInfo's model, which drops the
+                // subtitles and chapters the options below depend on.
+                val started = System.currentTimeMillis()
+                val req = YoutubeDLRequest(url)
+                req.addOption("-J")
+                req.addOption("--no-playlist")
+                req.addOption("--flat-playlist")
+                req.addOption("--no-warnings")
+                val j = JSONObject(YoutubeDL.getInstance().execute(req).out ?: "")
+                Log.i("yoink", "analyzed in ${System.currentTimeMillis() - started} ms")
+                val playlist = j.optString("_type") == "playlist"
+                val entries = j.optJSONArray("entries")?.length() ?: 0
+                val uploader = if (playlist) {
+                    "$entries vídeos"
+                } else {
+                    j.optString("uploader").ifEmpty { j.optString("channel") }
+                }
+                // Subtitles the uploader made (the --write-subs kind; automatic
+                // captions don't count) and a chapter list.
+                val subs = j.optJSONObject("subtitles")
+                val hasSubs = !playlist && subs != null &&
+                    subs.keys().asSequence().any { it != "live_chat" }
+                val hasChapters = !playlist && (j.optJSONArray("chapters")?.length() ?: 0) > 0
+                val thumb = j.optString("thumbnail").takeIf { it.startsWith("http") }
+                    ?: j.optJSONArray("thumbnails")?.let { t ->
+                        (t.length() - 1 downTo 0).firstNotNullOfOrNull {
+                            t.optJSONObject(it)?.optString("url")?.takeIf { u -> u.startsWith("http") }
+                        }
+                    } ?: ""
+                nativeInfoSafe(
+                    true,
+                    j.optString("title"),
+                    uploader,
+                    j.optDouble("duration", 0.0).toInt(),
+                    thumb,
+                    hasSubs,
+                    hasChapters,
+                )
                 pushThumbnail(thumb)
             } catch (e: Exception) {
                 Log.e("yoink", "getInfo failed", e)
@@ -585,9 +628,17 @@ object Engine {
         }
     }
 
-    private fun nativeInfoSafe(ok: Boolean, title: String, uploader: String, dur: Int, thumb: String) {
+    private fun nativeInfoSafe(
+        ok: Boolean,
+        title: String,
+        uploader: String,
+        dur: Int,
+        thumb: String,
+        hasSubs: Boolean = false,
+        hasChapters: Boolean = false,
+    ) {
         try {
-            nativeInfo(ok, title, uploader, dur, thumb)
+            nativeInfo(ok, title, uploader, dur, thumb, hasSubs, hasChapters)
         } catch (t: Throwable) {
             Log.e("yoink", "nativeInfo failed", t)
         }

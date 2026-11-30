@@ -617,24 +617,35 @@ impl YoinkApp {
             Kind::Video => {
                 combo_row(
                     ui,
-                    tl(self.lang, "field.quality"),
-                    "q",
-                    &mut self.video_quality,
-                    &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
-                    false,
-                );
-                combo_row(
-                    ui,
                     tl(self.lang, "field.container"),
                     "c",
                     &mut self.container,
                     &["mp4", "mkv", "webm"],
                     true,
                 );
-                ui.add_space(4.0);
-                ui.separator();
-                toggle_row(ui, tl(self.lang, "field.subs"), &mut self.embed_subs);
-                toggle_row(ui, tl(self.lang, "field.chapters"), &mut self.embed_chapters);
+                combo_row(
+                    ui,
+                    tl(self.lang, "field.quality"),
+                    "q",
+                    &mut self.video_quality,
+                    &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
+                    false,
+                );
+                // Subtitles and chapters only when the source has them.
+                let (has_subs, has_chapters) = self
+                    .info
+                    .as_ref()
+                    .map_or((false, false), |i| (i.has_subs, i.has_chapters));
+                if has_subs || has_chapters {
+                    ui.add_space(4.0);
+                    ui.separator();
+                }
+                if has_subs {
+                    toggle_row(ui, tl(self.lang, "field.subs"), &mut self.embed_subs);
+                }
+                if has_chapters {
+                    toggle_row(ui, tl(self.lang, "field.chapters"), &mut self.embed_chapters);
+                }
             }
             Kind::Audio => {
                 combo_row(
@@ -691,8 +702,10 @@ impl YoinkApp {
             container: &self.container,
             audio_format: &self.audio_format,
             audio_bitrate: &self.audio_bitrate,
-            embed_subs: self.embed_subs,
-            embed_chapters: self.embed_chapters,
+            // A hidden option (the source has none) asks for nothing.
+            embed_subs: self.embed_subs && self.info.as_ref().is_some_and(|i| i.has_subs),
+            embed_chapters: self.embed_chapters
+                && self.info.as_ref().is_some_and(|i| i.has_chapters),
             lyrics: self.fetch_lyrics,
             po_token: self.po_token,
             music_folders: self.music_folders,
