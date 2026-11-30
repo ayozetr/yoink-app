@@ -98,10 +98,14 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
       synced `.lrc` sidecar. The pipeline runs in Rust on a blocking tokio
       runtime (Engine.nativeAutotag) after youtubedl-android finishes. Verified
       on the emulator (a real mp3 came out fully tagged, cover + `.lrc` included).
-- [ ] Music import / matching: paste a Spotify/Deezer/Apple/Tidal/Amazon link →
-      match a YouTube source (backend's spotDL-ported scorer) → download → tag
-      from the source metadata. Reuses the backend's `matching`/`music` once
-      those are split out like `yoink-tag` was.
+- [x] Music import (single track): paste/share a Spotify/Deezer/Apple/Tidal/
+      Amazon link → resolve it to the track (shared `yoink-music`) and show it on
+      Inicio → on download, search YouTube (youtubedl-android `ytsearch`), rank
+      the candidates with the spotDL-ported scorer, download the winner, and tag
+      the file with the track's own metadata + cover + lyrics (shared
+      `yoink-tag`). Verified on the emulator (a Deezer link came out tagged with
+      Deezer's album + ISRC + cover). TODO: album/playlist links (download every
+      track, not just the first).
 - [ ] Music-folder relocation (`Artist/Album`) after tagging, once the SAF
       folder-picker lands.
 - VR immersive handling and `.nfo` sidecars are intentionally out of scope on
