@@ -22,8 +22,9 @@ import java.util.concurrent.TimeUnit
 // The web GVS token is bound to the session visitor_data (not the video), so one
 // token is reused for every video for a while (6 h, like the desktop). Minting
 // runs the bundled po_minter.js (app/src/main/assets, built from android/minter);
-// it talks to Google directly — the page loads from file:// with
-// allowUniversalAccessFromFileURLs so CORS doesn't block those fetches.
+// it talks to Google directly. The page is loaded via loadDataWithBaseURL with a
+// https://www.youtube.com base origin (not file://) — BotGuard refuses to run
+// under file:// and that origin is what Google's WAA CORS expects.
 @SuppressLint("SetJavaScriptEnabled")
 object PoTokenMinter {
     // A minted session token is reused this long before re-minting.
@@ -123,6 +124,9 @@ object PoTokenMinter {
         } catch (e: InterruptedException) {
             false
         }
+        // Drop the reference so a late bridge callback from this (possibly timed
+        // out) attempt can't release a future attempt's latch.
+        if (latch === l) latch = null
         val now = System.currentTimeMillis()
         val t = token
         val vd = visitorData
@@ -144,6 +148,13 @@ object PoTokenMinter {
             override fun onPageFinished(view: WebView, url: String) {
                 view.evaluateJavascript("mintPoToken()", null)
             }
+            // The minter only does fetches (XHR); it never navigates. Block any
+            // navigation so eval'd BotGuard code can't drive this WebView — which
+            // holds the AndroidMinter bridge — to another page.
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: android.webkit.WebResourceRequest,
+            ): Boolean = true
         }
         wv.addJavascriptInterface(Bridge, "AndroidMinter")
         webView = wv

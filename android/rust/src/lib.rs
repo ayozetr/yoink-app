@@ -587,7 +587,11 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
     let source: String = env.get_string(&source).map(Into::into).unwrap_or_default();
     let download_dir: String = env.get_string(&download_dir).map(Into::into).unwrap_or_default();
     if path.is_empty() {
-        return std::ptr::null_mut();
+        // Return an empty string, not null — the Kotlin decl is non-null.
+        return env
+            .new_string("")
+            .map(JString::into_raw)
+            .unwrap_or(std::ptr::null_mut());
     }
     let source = if source.is_empty() {
         "auto".to_string()

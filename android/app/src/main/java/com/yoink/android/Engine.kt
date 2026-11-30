@@ -245,6 +245,26 @@ object Engine {
         return dir
     }
 
+    // A real http(s) link (the only thing we hand to yt-dlp as a positional, to
+    // keep a "-"-prefixed value from being read as a yt-dlp option).
+    private fun isHttpUrl(s: String): Boolean =
+        s.startsWith("http://") || s.startsWith("https://")
+
+    // The folder's current filenames, snapshotted before a download so the file
+    // that lands can be identified by diff.
+    private fun fileNames(dir: File): HashSet<String> =
+        dir.listFiles()?.filter { it.isFile }?.mapTo(HashSet()) { it.name } ?: hashSetOf()
+
+    // The file a download produced: the largest file in `dir` that wasn't in
+    // `before` (bigger than any subtitle/thumbnail sidecar), or null if nothing
+    // new appeared (e.g. the file already existed and yt-dlp skipped it). This
+    // avoids a scan by mtime, which is unreliable — yt-dlp stamps the finished
+    // file with the source's Last-Modified (often years old), so the just-
+    // downloaded file is frequently NOT the newest in the folder, and tagging or
+    // relocating "the newest" would clobber an unrelated pre-existing file.
+    private fun producedFile(dir: File, before: Set<String>): File? =
+        dir.listFiles()?.filter { it.isFile && it.name !in before }?.maxByOrNull { it.length() }
+
     // Called from Rust (the in-app folder browser's "Use this folder"): persist
     // the chosen folder and tell the UI about it.
     @JvmStatic
@@ -313,6 +333,10 @@ object Engine {
     @JvmStatic
     fun requestInfo(url: String) {
         meta.execute {
+            if (!isHttpUrl(url)) {
+                nativeInfoSafe(false, "enlace no válido", "", 0, "")
+                return@execute
+            }
             if (!waitUntilReady()) {
                 nativeInfoSafe(false, "el motor aún no está listo", "", 0, "")
                 return@execute
@@ -368,9 +392,37 @@ object Engine {
                 connectTimeout = 10_000
                 readTimeout = 10_000
             }
-            val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) } ?: return
-            // Cap the width so the JNI copy and texture stay small.
+            // Read the bytes first, capped: an attacker-influenceable thumbnail/
+            // cover URL must not balloon memory or (via a tiny image declaring
+            // huge dimensions) OOM-crash the app on decode.
+            val bytes = conn.inputStream.use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    total += n
+                    if (total > 10 * 1024 * 1024) return // a cover is never this big
+                    buf.write(chunk, 0, n)
+                }
+                buf.toByteArray()
+            }
+            // First pass: just the dimensions; reject a decompression bomb.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+                bounds.outWidth > 12000 || bounds.outHeight > 12000
+            ) {
+                return
+            }
+            // Cap the width so the JNI copy and texture stay small. Downsample
+            // while decoding so a large image never fully inflates.
             val maxW = 640
+            var sample = 1
+            while (bounds.outWidth / sample > maxW * 2) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return
             val scaled = if (bmp.width > maxW) {
                 Bitmap.createScaledBitmap(bmp, maxW, bmp.height * maxW / bmp.width, true)
             } else {
@@ -417,6 +469,14 @@ object Engine {
         musicFolders: Boolean,
     ) {
         io.execute {
+            // Only real http(s) links: the URL becomes yt-dlp's first argv entry,
+            // so a value starting with "-" (e.g. "--exec=…", "-o …") would be
+            // parsed as a yt-dlp option — arbitrary file writes or command exec.
+            if (!isHttpUrl(url)) {
+                Queue.fail(Queue.start(url), "enlace no válido (debe empezar por http:// o https://)")
+                report(-1, "enlace no válido")
+                return@execute
+            }
             if (!waitUntilReady()) {
                 Queue.fail(Queue.start(url), "el motor aún no está listo")
                 report(-1, "el motor aún no está listo, prueba en unos segundos")
@@ -476,14 +536,18 @@ object Engine {
                     else "video $quality $container subs=$embedSubs chapters=$embedChapters",
                 )
                 report(0, "iniciando: $url")
+                // Snapshot the folder so we can pick exactly the file that lands
+                // (mtime is unreliable — see producedFile).
+                val before = fileNames(dir)
                 YoutubeDL.getInstance().execute(req) { progress, _, line ->
                     val pct = progress.toInt()
                     Queue.update(queued, pct, if (line.isNullOrBlank()) "" else line)
                     report(pct, if (line.isNullOrBlank()) "descargando…" else line)
                 }
                 report(100, "completado → ${dir.absolutePath}")
-                // Record it in the history (title = the file that just landed).
-                val newest = dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+                // The file that just landed (not a scan by mtime, which can hit a
+                // pre-existing file); null if nothing new (e.g. it already existed).
+                val newest = producedFile(dir, before)
                 val title = newest?.nameWithoutExtension ?: url
                 // Auto-tag a plain audio download from the catalogue. Best-effort.
                 if (newest != null && audioOnly) {
@@ -541,12 +605,13 @@ object Engine {
             if (kbps.isNotEmpty()) req.addOption("--audio-quality", kbps + "K")
             Log.i("yoink", "yt-dlp: audio $audioFormat $audioBitrate (music ${track.artists} - ${track.title})")
             report(0, "iniciando: ${track.artists} - ${track.title}")
+            val before = fileNames(dir)
             YoutubeDL.getInstance().execute(req) { progress, _, line ->
                 val pct = progress.toInt()
                 Queue.update(queued, pct, if (line.isNullOrBlank()) "" else line)
                 report(pct, if (line.isNullOrBlank()) "descargando…" else line)
             }
-            val newest = dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+            val newest = producedFile(dir, before)
             if (newest != null) {
                 Queue.update(queued, 100, "⋯")
                 try {
