@@ -104,6 +104,9 @@ pub struct YoinkApp {
     /// a download folder without launching a system picker — that crashes the
     /// NativeActivity). `None` means the normal screens are shown.
     browse: Option<String>,
+    /// Where a touch press began (position + time), to detect a left/right swipe
+    /// that moves between tabs.
+    swipe_start: Option<(egui::Pos2, f64)>,
     /// Fire the update check once per launch (when `check_updates` is on).
     update_checked: bool,
     /// The newer version an update check found (e.g. "5.2.0"), shown as a banner
@@ -149,6 +152,7 @@ impl Default for YoinkApp {
             searching: false,
             prefs_snapshot: String::new(),
             browse: None,
+            swipe_start: None,
             update_checked: false,
             update_version: None,
             heading_family: FontFamily::Proportional,
@@ -414,6 +418,47 @@ impl YoinkApp {
                 });
                 ui.add_space(12.0);
             });
+
+        // Swipe left/right to move between tabs (touch). We read the touch Start /
+        // End events (which carry explicit positions, so a one-frame fling still
+        // has a real delta) and switch on a quick, mostly-horizontal drag past a
+        // threshold; taps, vertical scrolls and slow drags are ignored. Disabled
+        // while the folder browser is open.
+        if self.browse.is_none() {
+            let mut start_pos = None;
+            let mut end_pos = None;
+            let time = ui.input(|i| {
+                for ev in &i.events {
+                    if let egui::Event::Touch { phase, pos, .. } = ev {
+                        match phase {
+                            egui::TouchPhase::Start => start_pos = Some(*pos),
+                            egui::TouchPhase::End => end_pos = Some(*pos),
+                            egui::TouchPhase::Cancel => end_pos = None,
+                            egui::TouchPhase::Move => {}
+                        }
+                    }
+                }
+                i.time
+            });
+            if let Some(p) = start_pos {
+                self.swipe_start = Some((p, time));
+            }
+            if let (Some(end), Some((start, t0))) = (end_pos, self.swipe_start) {
+                let (dx, dy) = (end.x - start.x, end.y - start.y);
+                if time - t0 < 0.7 && dx.abs() > 80.0 && dx.abs() > dy.abs() * 1.5 {
+                    let tabs = [Tab::Inicio, Tab::Cola, Tab::Historial, Tab::Ajustes];
+                    if let Some(idx) = tabs.iter().position(|t| *t == self.tab) {
+                        let next = if dx < 0.0 {
+                            (idx + 1).min(tabs.len() - 1)
+                        } else {
+                            idx.saturating_sub(1)
+                        };
+                        self.tab = tabs[next];
+                    }
+                }
+                self.swipe_start = None;
+            }
+        }
 
         // Keep animating only when something is live: the queue's progress, or a
         // metadata analysis on Inicio. Everything else stays idle.
