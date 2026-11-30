@@ -957,6 +957,8 @@ impl eframe::App for AndroidApp {
     }
 }
 
+mod fonts;
+
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
@@ -972,9 +974,15 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
         "Yoink",
         options,
         Box::new(|cc| {
-            theme::apply(&cc.egui_ctx, true, egui::FontFamily::Proportional);
+            // Register Inter + Gloock so the UI matches the design (egui's
+            // built-in fonts have no display face), then theme with Gloock titles.
+            fonts::install(&cc.egui_ctx);
+            theme::apply(&cc.egui_ctx, true, fonts::display());
             let _ = CTX.set(cc.egui_ctx.clone());
-            Ok(Box::new(AndroidApp::default()))
+            Ok(Box::new(AndroidApp {
+                screen: YoinkApp::new(fonts::display()),
+                engine: Default::default(),
+            }))
         }),
     );
 }

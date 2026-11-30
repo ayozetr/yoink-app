@@ -19,6 +19,9 @@ use std::time::Duration;
 /// narrower so it fills the screen, while landscape and tablets center it so
 /// text, controls and the thumbnail don't stretch across the whole display.
 const CONTENT_MAX_WIDTH: f32 = 600.0;
+/// Horizontal breathing room on both edges of the screen, so the title, input
+/// and content don't hug the display edges (matches the desktop's gutter).
+const GUTTER: f32 = 18.0;
 
 /// The four bottom-nav destinations. Registro lives inside Ajustes on mobile.
 #[derive(PartialEq, Eq, Clone, Copy, Default)]
@@ -264,13 +267,15 @@ impl YoinkApp {
         let pad_top = insets.top.max(self.safe_top);
         let pad_bottom = insets.bottom.max(self.safe_bottom);
 
+        let side_gutter = GUTTER + insets.left;
+
         // Top bar: the current screen's title in the display face.
         egui::Panel::top("yoink_top")
             .show_separator_line(false)
             .show(ui, |ui| {
-                ui.add_space(6.0 + pad_top);
+                ui.add_space(10.0 + pad_top);
                 ui.horizontal(|ui| {
-                    ui.add_space(2.0);
+                    ui.add_space(side_gutter);
                     ui.heading(match self.tab {
                         Tab::Inicio => "Yoink",
                         Tab::Cola => tl(self.lang, "tab.cola"),
@@ -278,7 +283,7 @@ impl YoinkApp {
                         Tab::Ajustes => tl(self.lang, "tab.ajustes"),
                     });
                 });
-                ui.add_space(4.0);
+                ui.add_space(8.0);
             });
 
         // Bottom navigation.
@@ -296,13 +301,26 @@ impl YoinkApp {
                     let selected = self.tab == *tab;
                     cols[i].vertical_centered(|ui| {
                         let color = if selected { accent } else { dim };
-                        let r = ui.add(
-                            egui::Label::new(RichText::new(*label).color(color).size(13.0))
-                                .sense(Sense::click()),
-                        );
-                        if r.clicked() {
-                            next = *tab;
+                        // The active tab gets an accent pill, like the mockup; both
+                        // states share the margin so the row doesn't jump.
+                        let mut frame = egui::Frame::default()
+                            .inner_margin(egui::Margin::symmetric(14, 5));
+                        if selected {
+                            frame = frame
+                                .fill(accent.gamma_multiply(0.16))
+                                .corner_radius(egui::CornerRadius::same(13));
                         }
+                        frame.show(ui, |ui| {
+                            let r = ui.add(
+                                egui::Label::new(
+                                    RichText::new(*label).color(color).size(13.0),
+                                )
+                                .sense(Sense::click()),
+                            );
+                            if r.clicked() {
+                                next = *tab;
+                            }
+                        });
                     });
                 }
             });
@@ -317,8 +335,10 @@ impl YoinkApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(6.0);
+                // A side gutter on phones; centered and width-capped on wide
+                // screens so lines and the thumbnail don't stretch edge to edge.
                 let avail = ui.available_width();
-                let col = avail.min(CONTENT_MAX_WIDTH);
+                let col = (avail - side_gutter * 2.0).clamp(0.0, CONTENT_MAX_WIDTH);
                 let margin = ((avail - col) * 0.5).max(0.0);
                 ui.horizontal(|ui| {
                     ui.add_space(margin);
