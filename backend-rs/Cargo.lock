@@ -2024,7 +2024,21 @@ dependencies = [
  "tokio",
  "tower-http 0.7.1",
  "unicode-normalization",
+ "yoink-music",
  "yoink-tag",
+]
+
+[[package]]
+name = "yoink-music"
+version = "0.1.0"
+dependencies = [
+ "difflib",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]

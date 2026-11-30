@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Ayoze Torres
+[package]
+name = "yoink-music"
+version = "0.1.0"
+edition = "2021"
+description = "Shared Yoink music-import logic (resolve Spotify/Deezer/Apple/Tidal/Amazon links + the spotDL-ported YouTube match scorer) for the backend and the Android engine"
+license = "AGPL-3.0-or-later"
+
+[lib]
+name = "yoink_music"
+
+[dependencies]
+# Pure, runtime-agnostic (the async resolvers just await reqwest); keep versions
+# in lockstep with backend-rs so both link one copy.
+reqwest = { version = "0.12.12", default-features = false, features = ["rustls-tls", "json"] }
+regex = "1.11.1"
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.137"
+unicode-normalization = "0.1.24"
+difflib = "0.4.0"
+# The resolvers use tokio::time::sleep (rate-limit backoff) and a JoinSet (Amazon
+# per-track lookups), so they need a tokio runtime, provided by the caller.
+tokio = { version = "1.43.0", features = ["rt", "time"] }

@@ -29,6 +29,7 @@ lofty = "0.25.5"
 base64 = "0.23.1"
 fs4 = "1.1.0"
 yoink-tag = { path = "../yoink-tag" }
+yoink-music = { path = "../yoink-music" }
 
 [profile.release]
 strip = true
