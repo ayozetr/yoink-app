@@ -130,6 +130,11 @@ impl DownloadEngine for JniEngine {
     fn search(&self, query: &str, source: &str) {
         call_engine_string(&format!("{source}\u{1f}{query}"), "search");
     }
+    fn paste_clipboard(&self) {
+        // Kotlin reads the clipboard on the main thread and hands the text back
+        // through nativeSharedUrl, like a share.
+        call_engine_string("", "pasteClipboard");
+    }
     fn take_logo(&self) -> Option<(u32, u32, Vec<u8>)> {
         type LogoRgba = (u32, u32, Vec<u8>);
         /// The bundled Yoink logo (same PNG the desktop ships), decoded to RGBA

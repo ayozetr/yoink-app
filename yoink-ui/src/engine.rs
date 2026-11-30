@@ -155,6 +155,10 @@ pub trait DownloadEngine {
     /// Run a live search for `query` on `source` ("youtube"/"soundcloud"); results
     /// arrive via `take_search`. Default: no-op.
     fn search(&self, _query: &str, _source: &str) {}
+    /// Read the system clipboard into the Inicio bar (the paste button). The
+    /// platform reads it and hands the text back as a shared URL; a platform
+    /// that can't read it on demand leaves this a no-op.
+    fn paste_clipboard(&self) {}
 
     /// Search results that finished since the last frame, if any. Default: none.
     fn take_search(&self) -> Option<Vec<SearchHit>> {

@@ -500,11 +500,32 @@ impl YoinkApp {
                 });
             ui.add_space(10.0);
         }
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut self.url)
-                .hint_text(tl(self.lang, "inicio.url_hint"))
-                .desired_width(f32::INFINITY),
-        );
+        // The link bar: a taller field (easier to hit on a phone) with a paste
+        // button beside it that drops the clipboard in, as a share would.
+        const BAR_HEIGHT: f32 = 46.0;
+        let resp = ui
+            .horizontal(|ui| {
+                let gap = ui.spacing().item_spacing.x;
+                let field_width = (ui.available_width() - BAR_HEIGHT - gap).max(80.0);
+                let resp = ui.add_sized(
+                    [field_width, BAR_HEIGHT],
+                    egui::TextEdit::singleline(&mut self.url)
+                        .hint_text(tl(self.lang, "inicio.url_hint"))
+                        .font(egui::TextStyle::Body)
+                        .margin(egui::Margin::symmetric(12, 0))
+                        .align(egui::Align2::LEFT_CENTER),
+                );
+                let fg = ui.visuals().text_color();
+                let paste = ui.add_sized(
+                    [BAR_HEIGHT, BAR_HEIGHT],
+                    egui::Button::image(crate::icons::img("paste", 20.0, fg)),
+                );
+                if paste.clicked() {
+                    engine.paste_clipboard();
+                }
+                resp
+            })
+            .inner;
         ui.add_space(12.0);
 
         // Fold in any analysis result that finished since the last frame.

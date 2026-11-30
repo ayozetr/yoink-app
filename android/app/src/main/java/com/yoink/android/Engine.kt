@@ -3,6 +3,7 @@
 package com.yoink.android
 
 import android.app.PendingIntent
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
@@ -10,6 +11,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -377,6 +380,28 @@ object Engine {
                 .edit().putString("prefs", blob).apply()
         } catch (t: Throwable) {
             Log.e("yoink", "savePrefs failed", t)
+        }
+    }
+
+    // Called from Rust (the paste button beside the link bar): read the clipboard
+    // and hand its text to the UI the way a share does. Android only lets the
+    // focused app read it, from the main thread.
+    @JvmStatic
+    fun pasteClipboard(@Suppress("UNUSED_PARAMETER") ignored: String) {
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val cm = App.appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = cm.primaryClip
+                val text = clip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(App.appContext)?.toString()?.trim()
+                if (text.isNullOrEmpty()) {
+                    Log.i("yoink", "pasteClipboard: no text on the clipboard")
+                    return@post
+                }
+                nativeSharedUrl(text)
+            } catch (t: Throwable) {
+                Log.w("yoink", "pasteClipboard failed", t)
+            }
         }
     }
 
