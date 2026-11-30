@@ -601,20 +601,17 @@ impl YoinkApp {
 
         self.info_card(ui);
 
-        // Vídeo / Audio segmented control.
-        let (video_lbl, audio_lbl) = (
-            format!("   {}   ", tl(self.lang, "kind.video")),
-            format!("   {}   ", tl(self.lang, "kind.audio")),
-        );
-        ui.columns(2, |cols| {
-            if cols[0].selectable_label(self.kind == Kind::Video, video_lbl).clicked() {
-                self.kind = Kind::Video;
-            }
-            if cols[1].selectable_label(self.kind == Kind::Audio, audio_lbl).clicked() {
-                self.kind = Kind::Audio;
-            }
-        });
-        ui.add_space(10.0);
+        // Vídeo / Audio segmented control: two equal halves across the column.
+        let video = self.kind == Kind::Video;
+        if let Some(pick_video) = segmented(
+            ui,
+            video,
+            tl(self.lang, "kind.video"),
+            tl(self.lang, "kind.audio"),
+            self.dark,
+        ) {
+            self.kind = if pick_video { Kind::Video } else { Kind::Audio };
+        }
 
         match self.kind {
             Kind::Video => {
@@ -624,6 +621,7 @@ impl YoinkApp {
                     "q",
                     &mut self.video_quality,
                     &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
+                    false,
                 );
                 combo_row(
                     ui,
@@ -631,6 +629,7 @@ impl YoinkApp {
                     "c",
                     &mut self.container,
                     &["mp4", "mkv", "webm"],
+                    true,
                 );
                 ui.add_space(4.0);
                 ui.separator();
@@ -644,6 +643,7 @@ impl YoinkApp {
                     "af",
                     &mut self.audio_format,
                     &["mp3", "m4a", "opus", "flac", "wav"],
+                    true,
                 );
                 combo_row(
                     ui,
@@ -651,6 +651,7 @@ impl YoinkApp {
                     "ab",
                     &mut self.audio_bitrate,
                     &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
+                    false,
                 );
             }
         }
@@ -805,67 +806,103 @@ impl YoinkApp {
         if !has_content {
             return;
         }
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        // A raised card: the thumbnail across its top with the runtime in a
+        // badge over the corner, then the title and the channel below.
+        const RADIUS: u8 = 14;
+        let pal = crate::theme::palette(self.dark);
+        let duration = self.info.as_ref().map(|i| i.duration.as_str()).unwrap_or("");
+        egui::Frame::new()
+            .fill(pal.surface)
+            .stroke(egui::Stroke::new(1.0, pal.line))
+            .corner_radius(egui::CornerRadius::same(RADIUS))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 0.0;
 
-            if let Some(tex) = &self.thumbnail {
-                let avail = ui.available_width();
-                let size = tex.size_vec2();
-                let aspect = if size.x > 0.0 { size.y / size.x } else { 9.0 / 16.0 };
-                // Cap the height to a fraction of the window so a short/landscape
-                // layout keeps the options visible; keep the aspect and center it.
-                let max_h = if self.screen_h > 0.0 {
-                    (self.screen_h * 0.3).clamp(130.0, 280.0)
-                } else {
-                    260.0
-                };
-                let mut w = avail;
-                let mut h = w * aspect;
-                if h > max_h {
-                    h = max_h;
-                    w = h / aspect;
+                if let Some(tex) = &self.thumbnail {
+                    let avail = ui.available_width();
+                    let size = tex.size_vec2();
+                    let aspect = if size.x > 0.0 { size.y / size.x } else { 9.0 / 16.0 };
+                    // Cap the height to a fraction of the window so a short or
+                    // landscape layout keeps the options visible; a capped image
+                    // sits centred on a dark band of the full width.
+                    let max_h = if self.screen_h > 0.0 {
+                        (self.screen_h * 0.3).clamp(130.0, 280.0)
+                    } else {
+                        260.0
+                    };
+                    let h = (avail * aspect).min(max_h);
+                    let w = h / aspect;
+                    let (band, _) = ui.allocate_exact_size(egui::vec2(avail, h), Sense::hover());
+                    let top = egui::CornerRadius {
+                        nw: RADIUS - 1,
+                        ne: RADIUS - 1,
+                        sw: 0,
+                        se: 0,
+                    };
+                    if w < avail - 0.5 {
+                        ui.painter().rect_filled(band, top, Color32::BLACK);
+                    }
+                    let img = egui::Rect::from_center_size(band.center(), egui::vec2(w, h));
+                    egui::Image::new(egui::load::SizedTexture::new(tex.id(), img.size()))
+                        .corner_radius(if w < avail - 0.5 { egui::CornerRadius::ZERO } else { top })
+                        .paint_at(ui, img);
+                    if !duration.is_empty() {
+                        let p = ui.painter();
+                        let galley = p.layout_no_wrap(
+                            duration.to_string(),
+                            egui::FontId::proportional(12.5),
+                            Color32::WHITE,
+                        );
+                        let pad = egui::vec2(7.0, 3.0);
+                        let badge = egui::Rect::from_min_size(
+                            band.right_bottom() - galley.size() - pad * 2.0 - egui::vec2(8.0, 8.0),
+                            galley.size() + pad * 2.0,
+                        );
+                        p.rect_filled(badge, egui::CornerRadius::same(6), Color32::from_black_alpha(190));
+                        p.galley(badge.min + pad, galley, Color32::WHITE);
+                    }
                 }
-                ui.vertical_centered(|ui| {
-                    ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                        tex.id(),
-                        egui::vec2(w, h),
-                    )));
-                });
-                ui.add_space(8.0);
-            }
 
-            if self.analyzing {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(tl(self.lang, "inicio.analyzing"))
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                });
-            } else if let Some(info) = &self.info {
-                let title = if info.title.is_empty() {
-                    tl(self.lang, "m.inicio.ready")
-                } else {
-                    &info.title
-                };
-                ui.label(RichText::new(title).strong().size(15.0));
-                let meta = match (info.uploader.is_empty(), info.duration.is_empty()) {
-                    (false, false) => format!("{} · {}", info.uploader, info.duration),
-                    (false, true) => info.uploader.clone(),
-                    (true, false) => info.duration.clone(),
-                    (true, true) => String::new(),
-                };
-                if !meta.is_empty() {
-                    ui.add_space(2.0);
-                    ui.label(RichText::new(meta).color(ui.visuals().weak_text_color()));
-                }
-            } else if let Some(err) = &self.info_error {
-                let warn = ui.visuals().warn_fg_color;
-                ui.label(RichText::new(err).color(warn));
-            }
-        });
-        ui.add_space(12.0);
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(14, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if self.analyzing {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(tl(self.lang, "inicio.analyzing"))
+                                        .color(pal.fg_dim),
+                                );
+                            });
+                        } else if let Some(info) = &self.info {
+                            let title = if info.title.is_empty() {
+                                tl(self.lang, "m.inicio.ready")
+                            } else {
+                                &info.title
+                            };
+                            ui.label(RichText::new(title).strong().size(16.0).color(pal.fg));
+                            // The runtime rides on the thumbnail; without one it
+                            // joins the channel line.
+                            let meta = if self.thumbnail.is_some() || info.duration.is_empty() {
+                                info.uploader.clone()
+                            } else if info.uploader.is_empty() {
+                                info.duration.clone()
+                            } else {
+                                format!("{} · {}", info.uploader, info.duration)
+                            };
+                            if !meta.is_empty() {
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(meta).size(13.5).color(pal.fg_dim));
+                            }
+                        } else if let Some(err) = &self.info_error {
+                            ui.label(RichText::new(err).color(pal.err));
+                        }
+                    });
+            });
+        ui.add_space(14.0);
     }
 
     // ---- Cola -------------------------------------------------------------
@@ -942,33 +979,27 @@ impl YoinkApp {
 
     fn ajustes(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         section(ui, &tl(self.lang, "m.sec.appearance").to_uppercase());
-        ui.horizontal(|ui| {
-            field_label(ui, tl(self.lang, "set.theme"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let was = self.dark;
-                if ui.selectable_label(self.dark, tl(self.lang, "theme.dark")).clicked() {
-                    self.dark = true;
-                }
-                if ui.selectable_label(!self.dark, tl(self.lang, "theme.light")).clicked() {
-                    self.dark = false;
-                }
-                if self.dark != was {
-                    crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
-                }
-            });
+        row(ui, tl(self.lang, "set.theme"), |ui| {
+            let was = self.dark;
+            if ui.selectable_label(self.dark, tl(self.lang, "theme.dark")).clicked() {
+                self.dark = true;
+            }
+            if ui.selectable_label(!self.dark, tl(self.lang, "theme.light")).clicked() {
+                self.dark = false;
+            }
+            if self.dark != was {
+                crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
+            }
         });
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            field_label(ui, tl(self.lang, "set.language"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::ComboBox::from_id_salt("lang")
-                    .selected_text(self.lang.label())
-                    .show_ui(ui, |ui| {
-                        for l in Lang::ALL {
-                            ui.selectable_value(&mut self.lang, l, l.label());
-                        }
-                    });
-            });
+        row(ui, tl(self.lang, "set.language"), |ui| {
+            egui::ComboBox::from_id_salt("lang")
+                .width(118.0)
+                .selected_text(self.lang.label())
+                .show_ui(ui, |ui| {
+                    for l in Lang::ALL {
+                        ui.selectable_value(&mut self.lang, l, l.label());
+                    }
+                });
         });
         ui.add_space(6.0);
         ui.separator();
@@ -978,19 +1009,16 @@ impl YoinkApp {
         // picker) plus the current destination below. Only platforms that
         // override download_dir/pick_folder show a real path here.
         if engine.download_dir().is_some() || cfg!(target_os = "android") {
-            ui.horizontal(|ui| {
-                field_label(ui, tl(self.lang, "m.set.folder"));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tl(self.lang, "m.set.folder.pick")).clicked() {
-                        // Open the in-app browser at the current folder (or the
-                        // shared-storage root), so no system picker is launched.
-                        self.browse = Some(
-                            engine
-                                .download_dir()
-                                .unwrap_or_else(|| "/storage/emulated/0".to_string()),
-                        );
-                    }
-                });
+            row(ui, tl(self.lang, "m.set.folder"), |ui| {
+                if ui.button(tl(self.lang, "m.set.folder.pick")).clicked() {
+                    // Open the in-app browser at the current folder (or the
+                    // shared-storage root), so no system picker is launched.
+                    self.browse = Some(
+                        engine
+                            .download_dir()
+                            .unwrap_or_else(|| "/storage/emulated/0".to_string()),
+                    );
+                }
             });
             let dir = engine
                 .download_dir()
@@ -1093,32 +1121,89 @@ fn section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
 }
 
-/// A label on the left and a dropdown pushed to the right.
-fn combo_row(ui: &mut egui::Ui, label: &str, id: &str, selected: &mut String, options: &[&str]) {
-    ui.horizontal(|ui| {
-        field_label(ui, label);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            egui::ComboBox::from_id_salt(id)
-                .selected_text(selected.clone())
-                .show_ui(ui, |ui| {
-                    for o in options {
-                        ui.selectable_value(selected, (*o).to_string(), *o);
-                    }
-                });
-        });
-    });
+/// Height of a label + control row, so the label centres on the control.
+const ROW_HEIGHT: f32 = 40.0;
+
+/// A row of `ROW_HEIGHT` with the label on the left and `add` pushed to the
+/// right, both centred vertically.
+fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let width = ui.available_width();
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, ROW_HEIGHT),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_size(egui::vec2(width, ROW_HEIGHT));
+            field_label(ui, label);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+        },
+    );
     ui.add_space(2.0);
+}
+
+/// A label on the left and a dropdown pushed to the right. `upper` shows the
+/// options in capitals (file formats: MP4, FLAC…); the stored value is unchanged.
+fn combo_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    id: &str,
+    selected: &mut String,
+    options: &[&str],
+    upper: bool,
+) {
+    let shown = |o: &str| if upper { o.to_uppercase() } else { o.to_string() };
+    row(ui, label, |ui| {
+        egui::ComboBox::from_id_salt(id)
+            .width(118.0)
+            .selected_text(shown(selected))
+            .show_ui(ui, |ui| {
+                for o in options {
+                    ui.selectable_value(selected, (*o).to_string(), shown(o));
+                }
+            });
+    });
 }
 
 /// A label on the left and a switch pushed to the right.
 fn toggle_row(ui: &mut egui::Ui, label: &str, on: &mut bool) {
-    ui.horizontal(|ui| {
-        field_label(ui, label);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            toggle(ui, on);
-        });
+    row(ui, label, |ui| {
+        toggle(ui, on);
     });
-    ui.add_space(2.0);
+}
+
+/// A two-option segmented control across the full width: a track with the
+/// chosen half in an accent pill. Returns `Some(true)` when the first option
+/// was tapped, `Some(false)` for the second, `None` otherwise.
+fn segmented(ui: &mut egui::Ui, first: bool, a: &str, b: &str, dark: bool) -> Option<bool> {
+    let pal = crate::theme::palette(dark);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, egui::CornerRadius::same(12), pal.surface_hi);
+    let mut picked = None;
+    for (i, (text, on)) in [(a, first), (b, !first)].into_iter().enumerate() {
+        let half = egui::Rect::from_min_size(
+            egui::pos2(rect.min.x + i as f32 * rect.width() / 2.0, rect.min.y),
+            egui::vec2(rect.width() / 2.0, rect.height()),
+        );
+        let r = ui.interact(half, ui.make_persistent_id(("yoink_segmented", i)), Sense::click());
+        if on {
+            p.rect_filled(half.shrink(3.0), egui::CornerRadius::same(10), pal.accent);
+        } else if r.hovered() {
+            p.rect_filled(half.shrink(3.0), egui::CornerRadius::same(10), pal.line);
+        }
+        p.text(
+            half.center(),
+            egui::Align2::CENTER_CENTER,
+            text,
+            egui::FontId::proportional(15.0),
+            if on { pal.accent_fg } else { pal.fg_dim },
+        );
+        if r.clicked() {
+            picked = Some(i == 0);
+        }
+    }
+    ui.add_space(10.0);
+    picked
 }
 
 /// An iOS-style switch, themed from the ambient palette (accent when on).
