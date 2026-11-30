@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Ayoze Torres
+
+//! The Lucide line icons the shared screen uses, taken from the desktop app's
+//! bundled set (`desktop/assets/icons`, white stroke) and tinted at paint time.
+//! The platform installs an SVG image loader (`egui_extras`) at startup; without
+//! one the icon simply doesn't paint.
+
+use egui::{Color32, Image, Vec2};
+
+macro_rules! svg {
+    ($file:literal) => {
+        (
+            concat!("bytes://yoink-ui/", $file, ".svg"),
+            include_bytes!(concat!("../../desktop/assets/icons/", $file, ".svg")) as &[u8],
+        )
+    };
+}
+
+/// An icon by name ("home", "queue", "history", "settings", "paste"), `size`
+/// points square, tinted `color`.
+pub fn img(name: &str, size: f32, color: Color32) -> Image<'static> {
+    let (uri, bytes) = match name {
+        "home" => svg!("house"),
+        "queue" => svg!("list-music"),
+        "history" => svg!("history"),
+        "settings" => svg!("settings"),
+        "paste" => svg!("clipboard"),
+        _ => svg!("circle-help"),
+    };
+    Image::from_bytes(uri, bytes)
+        .tint(color)
+        .fit_to_exact_size(Vec2::splat(size))
+}

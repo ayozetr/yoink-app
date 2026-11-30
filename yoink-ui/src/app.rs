@@ -351,36 +351,39 @@ impl YoinkApp {
             ui.add_space(6.0);
             let mut next = self.tab;
             let items = [
-                (Tab::Inicio, tl(self.lang, "tab.inicio")),
-                (Tab::Cola, tl(self.lang, "tab.cola")),
-                (Tab::Historial, tl(self.lang, "tab.historial")),
-                (Tab::Ajustes, tl(self.lang, "tab.ajustes")),
+                (Tab::Inicio, "home", tl(self.lang, "tab.inicio")),
+                (Tab::Cola, "queue", tl(self.lang, "tab.cola")),
+                (Tab::Historial, "history", tl(self.lang, "tab.historial")),
+                (Tab::Ajustes, "settings", tl(self.lang, "tab.ajustes")),
             ];
             ui.columns(items.len(), |cols| {
-                for (i, (tab, label)) in items.iter().enumerate() {
+                for (i, (tab, icon, label)) in items.iter().enumerate() {
                     let selected = self.tab == *tab;
                     cols[i].vertical_centered(|ui| {
                         let color = if selected { accent } else { dim };
-                        // The active tab gets an accent pill, like the mockup; both
-                        // states share the margin so the row doesn't jump.
+                        // The active tab's icon sits in an accent pill, the label
+                        // below it; both states share the margin so the row doesn't
+                        // jump. The whole column is the tap target.
                         let mut frame = egui::Frame::default()
-                            .inner_margin(egui::Margin::symmetric(14, 5));
+                            .inner_margin(egui::Margin::symmetric(18, 4));
                         if selected {
                             frame = frame
                                 .fill(accent.gamma_multiply(0.16))
-                                .corner_radius(egui::CornerRadius::same(13));
+                                .corner_radius(egui::CornerRadius::same(15));
                         }
-                        frame.show(ui, |ui| {
-                            let r = ui.add(
-                                egui::Label::new(
-                                    RichText::new(*label).color(color).size(13.0),
-                                )
-                                .sense(Sense::click()),
-                            );
-                            if r.clicked() {
-                                next = *tab;
-                            }
-                        });
+                        let r = ui
+                            .scope(|ui| {
+                                ui.spacing_mut().item_spacing.y = 3.0;
+                                frame.show(ui, |ui| {
+                                    ui.add(crate::icons::img(icon, 22.0, color));
+                                });
+                                ui.label(RichText::new(*label).color(color).size(12.5));
+                            })
+                            .response
+                            .interact(Sense::click());
+                        if r.clicked() {
+                            next = *tab;
+                        }
                     });
                 }
             });

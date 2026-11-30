@@ -1032,6 +1032,8 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
             // Register Inter + Gloock so the UI matches the design (egui's
             // built-in fonts have no display face), then theme with Gloock titles.
             fonts::install(&cc.egui_ctx);
+            // The SVG loader for the shared screen's icons (yoink_ui::icons).
+            egui_extras::install_image_loaders(&cc.egui_ctx);
             theme::apply(&cc.egui_ctx, true, fonts::display());
             let _ = CTX.set(cc.egui_ctx.clone());
             Ok(Box::new(AndroidApp {

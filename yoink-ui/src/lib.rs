@@ -8,6 +8,7 @@
 pub mod app;
 pub mod engine;
 pub mod i18n;
+pub mod icons;
 pub mod theme;
 
 pub use app::YoinkApp;
