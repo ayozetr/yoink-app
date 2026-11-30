@@ -91,7 +91,21 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
 - [~] Have the desktop app adopt `yoink-ui` too (single-source the UI): the
       **theme** (palette + egui style mapping) is now shared — `desktop/src/theme.rs`
       is a thin shim over `yoink_ui::theme`. Still to share: the screens themselves.
-- [ ] Reuse `yoink-core` (matching, autotag, VR, nfo) as a Rust lib for post-processing
+- [x] Auto-tag audio after a download, reusing the backend's logic (now split
+      into the shared `yoink-tag` crate): derive artist/title from the filename,
+      look the track up on Apple Music / Deezer / MusicBrainz, write the tags +
+      front cover, and — with lyrics on — embed LRCLIB plain lyrics and write a
+      synced `.lrc` sidecar. The pipeline runs in Rust on a blocking tokio
+      runtime (Engine.nativeAutotag) after youtubedl-android finishes. Verified
+      on the emulator (a real mp3 came out fully tagged, cover + `.lrc` included).
+- [ ] Music import / matching: paste a Spotify/Deezer/Apple/Tidal/Amazon link →
+      match a YouTube source (backend's spotDL-ported scorer) → download → tag
+      from the source metadata. Reuses the backend's `matching`/`music` once
+      those are split out like `yoink-tag` was.
+- [ ] Music-folder relocation (`Artist/Album`) after tagging, once the SAF
+      folder-picker lands.
+- VR immersive handling and `.nfo` sidecars are intentionally out of scope on
+  mobile (headset playback / media-server workflows); revisit only on request.
 - [ ] SAF folder-picker so the user can choose the download location (All-files
       access to Download/Yoink already works)
 - [ ] APK self-update from GitHub releases + minisign verification
