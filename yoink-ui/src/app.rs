@@ -10,7 +10,7 @@
 //! matching the agreed mockup. The real data wiring (history, queue, settings
 //! persistence) lands on top of this as the engine grows.
 
-use crate::engine::{DownloadEngine, DownloadRequest, VideoInfo};
+use crate::engine::{DownloadEngine, DownloadRequest, SearchHit, VideoInfo};
 use crate::i18n::{tl, Lang};
 use egui::{Color32, FontFamily, RichText, Sense};
 use std::time::Duration;
@@ -87,6 +87,14 @@ pub struct YoinkApp {
     /// The last URL we asked the engine to analyze, so each distinct link is
     /// analyzed once rather than on every keystroke.
     last_analyzed: String,
+    /// Live-search state (when the bar holds a query, not a URL).
+    search_source: String,
+    search_hits: Vec<SearchHit>,
+    /// The last query handed to the engine, and the time a pending query was last
+    /// edited (to debounce typing before firing a search).
+    last_searched: String,
+    search_at: Option<f64>,
+    searching: bool,
     /// The preferences blob last persisted, so we only re-save when something
     /// actually changed.
     prefs_snapshot: String,
@@ -131,6 +139,11 @@ impl Default for YoinkApp {
             thumbnail: None,
             analyzing: false,
             last_analyzed: String::new(),
+            search_source: "youtube".to_string(),
+            search_hits: Vec::new(),
+            last_searched: String::new(),
+            search_at: None,
+            searching: false,
             prefs_snapshot: String::new(),
             browse: None,
             update_checked: false,
@@ -437,10 +450,19 @@ impl YoinkApp {
             return;
         }
 
+        let is_url = trimmed.starts_with("http://") || trimmed.starts_with("https://");
+
+        // Search mode: the bar holds a query, not a link. Show a source toggle and
+        // a live-results dropdown; picking a result fills the bar with its URL
+        // (analyzed next frame). The download options stay hidden until then.
+        if !is_url {
+            self.search_bar(ui, engine, &trimmed);
+            return;
+        }
+
         // Analyze a new link once it looks like a URL and we're not mid-edit, so
         // typing doesn't fire a yt-dlp probe per keystroke. A shared or pasted
         // URL arrives unfocused and triggers right away.
-        let is_url = trimmed.starts_with("http://") || trimmed.starts_with("https://");
         if is_url && trimmed != self.last_analyzed && !resp.has_focus() {
             self.last_analyzed = trimmed.clone();
             self.info = None;
@@ -561,6 +583,104 @@ impl YoinkApp {
             lyrics: self.fetch_lyrics,
             po_token: self.po_token,
             music_folders: self.music_folders,
+        }
+    }
+
+    /// Search mode: a YouTube/SoundCloud source toggle, a debounced live search,
+    /// and a dropdown of results. Picking one loads its URL into the bar.
+    fn search_bar(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine, query: &str) {
+        let now = ui.input(|i| i.time);
+
+        // Source toggle.
+        let prev_source = self.search_source.clone();
+        ui.columns(2, |cols| {
+            if cols[0]
+                .selectable_label(self.search_source == "youtube", "   YouTube   ")
+                .clicked()
+            {
+                self.search_source = "youtube".to_string();
+            }
+            if cols[1]
+                .selectable_label(self.search_source == "soundcloud", "   SoundCloud   ")
+                .clicked()
+            {
+                self.search_source = "soundcloud".to_string();
+            }
+        });
+        if self.search_source != prev_source {
+            self.last_searched.clear(); // re-search on the new source
+            self.search_hits.clear();
+        }
+        ui.add_space(10.0);
+
+        // Debounce typing, then fire a single search.
+        if query != self.last_searched {
+            self.last_searched = query.to_string();
+            self.search_at = Some(now);
+            self.search_hits.clear();
+        }
+        if let Some(at) = self.search_at {
+            if now - at >= 0.35 {
+                self.search_at = None;
+                self.searching = true;
+                engine.search(query, &self.search_source);
+            } else {
+                ui.ctx().request_repaint_after(Duration::from_millis(120));
+            }
+        }
+        if let Some(hits) = engine.take_search() {
+            self.search_hits = hits;
+            self.searching = false;
+        }
+
+        // Results.
+        if self.searching && self.search_hits.is_empty() {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| ui.spinner());
+            ui.ctx().request_repaint_after(Duration::from_millis(120));
+            return;
+        }
+        let mut pick = None;
+        for hit in &self.search_hits {
+            let r = egui::Frame::group(ui.style())
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(&hit.title).strong());
+                        if !hit.subtitle.is_empty() {
+                            ui.label(
+                                RichText::new(&hit.subtitle)
+                                    .color(ui.visuals().weak_text_color())
+                                    .size(12.0),
+                            );
+                        }
+                    });
+                })
+                .response
+                .interact(Sense::click());
+            if r.clicked() {
+                pick = Some(hit.url.clone());
+            }
+            ui.add_space(6.0);
+        }
+        if let Some(url) = pick {
+            self.url = url;
+            self.last_analyzed.clear();
+            self.last_searched.clear();
+            self.search_hits.clear();
+            self.searching = false;
+        } else if !self.searching
+            && self.search_hits.is_empty()
+            && self.search_at.is_none()
+            && query == self.last_searched
+        {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new(tl(self.lang, "m.search.empty"))
+                        .color(ui.visuals().weak_text_color()),
+                );
+            });
         }
     }
 

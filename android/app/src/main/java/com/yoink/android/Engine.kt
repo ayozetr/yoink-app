@@ -17,7 +17,9 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
 
 // The download engine, called from Rust (Engine.startDownload) and reporting
 // progress back to Rust (nativeProgress). youtubedl-android does the real work.
@@ -80,6 +82,10 @@ object Engine {
     // Verifies a downloaded update APK's minisign signature in Rust (fail-closed).
     @JvmStatic
     external fun nativeVerifyApk(path: String, signature: String): Boolean
+
+    // Hands the Rust UI live-search results as a JSON array of {title,url,subtitle}.
+    @JvmStatic
+    external fun nativeSearchResults(json: String)
 
     // Hands the Rust UI the live download queue (U+001E between records, U+001F
     // between title/detail/percent), for the Cola tab.
@@ -208,6 +214,61 @@ object Engine {
         return info
     }
 
+    // Live search from the Inicio bar: a dedicated executor so it doesn't queue
+    // behind downloads, and a generation guard so a slow result can't overwrite a
+    // newer query's.
+    private val searchExec = Executors.newSingleThreadExecutor()
+    private val searchGen = AtomicInteger(0)
+
+    // Called from Rust with "source\u001Fquery"; runs yt/sc search and pushes a
+    // JSON array of {title,url,subtitle} back for the dropdown.
+    @JvmStatic
+    fun search(arg: String) {
+        val parts = arg.split('\u001f')
+        if (parts.size < 2) return
+        val source = parts[0]
+        val query = parts[1].trim()
+        if (query.isEmpty()) return
+        val gen = searchGen.incrementAndGet()
+        searchExec.execute {
+            if (gen != searchGen.get()) return@execute
+            try {
+                val prefix = if (source == "soundcloud") "scsearch8:" else "ytsearch8:"
+                val raw = searchJson("$prefix$query", false)
+                if (gen != searchGen.get()) return@execute
+                val out = JSONArray()
+                val entries = JSONObject(raw).optJSONArray("entries")
+                if (entries != null) {
+                    for (i in 0 until entries.length()) {
+                        val e = entries.optJSONObject(i) ?: continue
+                        val title = e.optString("title")
+                        if (title.isEmpty()) continue
+                        var url = e.optString("url")
+                        if (!url.startsWith("http") && source != "soundcloud") {
+                            val id = e.optString("id")
+                            if (id.isNotEmpty()) url = "https://www.youtube.com/watch?v=$id"
+                        }
+                        if (!url.startsWith("http")) continue
+                        val who = e.optString("uploader").ifEmpty { e.optString("channel") }
+                        val dur = e.optDouble("duration", 0.0).toInt()
+                        val sub = buildString {
+                            if (who.isNotEmpty()) append(who)
+                            if (dur > 0) {
+                                if (isNotEmpty()) append(" · ")
+                                append("%d:%02d".format(dur / 60, dur % 60))
+                            }
+                        }
+                        out.put(JSONObject().put("title", title).put("url", url).put("subtitle", sub))
+                    }
+                }
+                if (gen == searchGen.get()) nativeSearchResults(out.toString())
+            } catch (t: Throwable) {
+                Log.w("yoink", "search error", t)
+                if (gen == searchGen.get()) nativeSearchResults("[]")
+            }
+        }
+    }
+
     // Run a yt-dlp search and return its raw "-J --flat-playlist" JSON for the
     // Rust scorer. Empty on failure. ytsearch is YouTube, so a PO token applies.
     private fun searchJson(query: String, poToken: Boolean): String {
@@ -330,7 +391,7 @@ object Engine {
     // in Rust and, if a newer APK exists for this device's ABI, stash it. Rust
     // also sets the UI banner.
     @JvmStatic
-    fun checkUpdate() {
+    fun checkUpdate(@Suppress("UNUSED_PARAMETER") ignored: String) {
         io.execute {
             try {
                 val ctx = App.appContext
@@ -353,7 +414,7 @@ object Engine {
     // Called from Rust (the "Update" banner): download the APK, verify its
     // minisign signature (fail-closed), then launch the system installer.
     @JvmStatic
-    fun installUpdate() {
+    fun installUpdate(@Suppress("UNUSED_PARAMETER") ignored: String) {
         val update = pendingUpdate ?: return
         io.execute {
             try {

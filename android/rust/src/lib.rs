@@ -59,6 +59,9 @@ static DOWNLOAD_DIR: Mutex<Option<String>> = Mutex::new(None);
 /// A newer release found by the update check, as `version␟url␟signature`; the UI
 /// reads it once to show the update banner. `None` when up to date / not checked.
 static UPDATE_INFO: Mutex<Option<String>> = Mutex::new(None);
+/// Live-search results pushed from Kotlin as a JSON array of {title,url,subtitle},
+/// read once by the UI. `None` when no fresh results are pending.
+static SEARCH_RESULTS: Mutex<Option<String>> = Mutex::new(None);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -123,6 +126,27 @@ impl DownloadEngine for JniEngine {
     }
     fn install_update(&self) {
         call_engine_string("", "installUpdate");
+    }
+    fn search(&self, query: &str, source: &str) {
+        call_engine_string(&format!("{source}\u{1f}{query}"), "search");
+    }
+    fn take_search(&self) -> Option<Vec<yoink_ui::SearchHit>> {
+        let json = SEARCH_RESULTS.lock().ok().and_then(|mut g| g.take())?;
+        let v: serde_json::Value = serde_json::from_str(&json).ok()?;
+        let arr = v.as_array()?;
+        let str_of = |x: &serde_json::Value, k: &str| {
+            x.get(k).and_then(|s| s.as_str()).unwrap_or("").to_string()
+        };
+        Some(
+            arr.iter()
+                .map(|e| yoink_ui::SearchHit {
+                    title: str_of(e, "title"),
+                    url: str_of(e, "url"),
+                    subtitle: str_of(e, "subtitle"),
+                })
+                .filter(|h| !h.url.is_empty())
+                .collect(),
+        )
     }
 }
 
@@ -922,6 +946,23 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeVerifyApk<'l>(
     let signature: String = env.get_string(&signature).map(Into::into).unwrap_or_default();
     (!path.is_empty() && !signature.is_empty() && verify_apk_signature(&path, &signature))
         as jboolean
+}
+
+/// Called from Kotlin when a live search finishes: stash the results (a JSON
+/// array of {title,url,subtitle}) for the UI and wake it. Empty JSON clears.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeSearchResults<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    json: JString<'l>,
+) {
+    let json: String = env.get_string(&json).map(Into::into).unwrap_or_default();
+    if let Ok(mut g) = SEARCH_RESULTS.lock() {
+        *g = Some(json);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
 }
 
 /// Android `eframe::App` wrapper around the shared UI + the JNI engine.

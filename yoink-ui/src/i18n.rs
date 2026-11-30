@@ -180,6 +180,8 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("m.update.available", En) => "New version",
         ("m.update.action", Es) => "Actualizar",
         ("m.update.action", En) => "Update",
+        ("m.search.empty", Es) => "Sin resultados",
+        ("m.search.empty", En) => "No results",
         ("tab.inicio", Es) => "Inicio",
         ("tab.inicio", En) => "Home",
         ("tab.cola", Es) => "Cola",

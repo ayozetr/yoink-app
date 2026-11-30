@@ -26,6 +26,16 @@ pub struct QueueItem {
     pub percent: i32,
 }
 
+/// One live-search result (YouTube / SoundCloud), shown in the dropdown under
+/// the Inicio search bar. Picking one analyzes its `url`.
+#[derive(Clone, Default)]
+pub struct SearchHit {
+    pub title: String,
+    pub url: String,
+    /// A short secondary line, e.g. "uploader · 3:45".
+    pub subtitle: String,
+}
+
 /// Resolved metadata for a URL, shown on Inicio once it's analyzed and before
 /// anything is downloaded. Thumbnails arrive in a later pass.
 #[derive(Clone, Default)]
@@ -141,4 +151,13 @@ pub trait DownloadEngine {
 
     /// Download, verify (minisign) and install the pending update. Default: no-op.
     fn install_update(&self) {}
+
+    /// Run a live search for `query` on `source` ("youtube"/"soundcloud"); results
+    /// arrive via `take_search`. Default: no-op.
+    fn search(&self, _query: &str, _source: &str) {}
+
+    /// Search results that finished since the last frame, if any. Default: none.
+    fn take_search(&self) -> Option<Vec<SearchHit>> {
+        None
+    }
 }
