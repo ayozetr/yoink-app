@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 yoink-ui = { path = "../../yoink-ui" }
 yoink-tag = { path = "../../yoink-tag" }
+yoink-music = { path = "../../yoink-music" }
 eframe = { version = "0.37", default-features = false, features = ["android-native-activity", "glow", "default_fonts"] }
 egui = "0.37"
 jni = "0.21"

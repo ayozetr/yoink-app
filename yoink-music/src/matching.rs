@@ -241,6 +241,41 @@ pub fn best_match<'a>(
     scored.first().map(|(s, c)| (*c, (s * 10.0).round() / 10.0))
 }
 
+/// The best YouTube watch URL for a track from a yt-dlp `-J --flat-playlist`
+/// search dump (a `{ "entries": [...] }` object), ranked with `best_match`.
+/// `None` if the JSON has no usable entries or nothing clears the thresholds.
+/// Convenience for callers that only hold the raw search JSON (the Android
+/// engine, which runs the search through youtubedl-android).
+pub fn best_match_url(
+    entries_json: &str,
+    track_title: &str,
+    track_artists: &str,
+    track_duration_ms: Option<i64>,
+) -> Option<String> {
+    let v: Value = serde_json::from_str(entries_json).ok()?;
+    let entries = v.get("entries").and_then(Value::as_array)?;
+    let (best, _) = best_match(track_title, track_artists, track_duration_ms, entries)?;
+    cand_url(best)
+}
+
+/// The watch URL of a flat-playlist entry: `url`/`webpage_url` if absolute, else
+/// built from the bare id. Mirrors the backend's `cand_url`.
+fn cand_url(c: &Value) -> Option<String> {
+    if let Some(u) = c
+        .get("url")
+        .or_else(|| c.get("webpage_url"))
+        .and_then(Value::as_str)
+    {
+        if u.starts_with("http") {
+            return Some(u.to_string());
+        }
+        return Some(format!("https://www.youtube.com/watch?v={u}"));
+    }
+    c.get("id")
+        .and_then(Value::as_str)
+        .map(|id| format!("https://www.youtube.com/watch?v={id}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

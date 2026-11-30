@@ -9,7 +9,7 @@
 
 use eframe::egui;
 use jni::objects::{GlobalRef, JByteArray, JClass, JString, JValue};
-use jni::sys::{jboolean, jint, JNI_VERSION_1_6};
+use jni::sys::{jboolean, jint, jlong, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
 use yoink_ui::{
@@ -449,19 +449,24 @@ fn trigger_download(req: &DownloadRequest) {
 /// it blocks: a small current-thread tokio runtime drives the async lookups to
 /// completion here. Returns a short `artist - title` on a catalogue match (for
 /// the log/queue), or an empty string when nothing was tagged.
+/// Run a future to completion on a throwaway current-thread tokio runtime. The
+/// JNI post-download hooks are called on Kotlin's download worker thread, where
+/// blocking is fine; reqwest needs an executor. `None` if the runtime can't be
+/// built (never seen in practice).
+fn block_on<F: std::future::Future>(fut: F) -> Option<F::Output> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()
+        .map(|rt| rt.block_on(fut))
+}
+
 fn run_autotag(path: &str, source: &str, want_lyrics: bool) -> String {
     use yoink_tag::{
         embed_lyrics, fetch_cover, fetch_lyrics, guess_from_filename, probe_duration,
         search_catalogue, write_lrc, write_tags, ApplyFields,
     };
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(_) => return String::new(),
-    };
-    rt.block_on(async move {
+    block_on(async move {
         let name = std::path::Path::new(path)
             .file_name()
             .and_then(|n| n.to_str())
@@ -516,6 +521,7 @@ fn run_autotag(path: &str, source: &str, want_lyrics: bool) -> String {
             format!("{ca} - {ct}")
         }
     })
+    .unwrap_or_default()
 }
 
 /// Called from Kotlin's download thread after an audio file lands, to tag it
@@ -543,6 +549,195 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+// --- music import (resolve a Spotify/Deezer/… link, match a YouTube source,
+//     tag with the source metadata) — all via the shared `yoink-music` crate ---
+
+/// Resolve a music-service URL to its first track + the track count, dispatching
+/// on the detected source (mirrors the backend's `resolve_music`).
+async fn resolve_first(url: &str) -> Result<(yoink_music::music::MusicTrack, usize), String> {
+    use yoink_music::music;
+    let info = match music::detect_source(url) {
+        Some("deezer") => music::resolve_deezer(url).await,
+        Some("spotify") => music::resolve_spotify(url).await,
+        Some("apple") => music::resolve_apple(url).await,
+        Some("tidal") => music::resolve_tidal(url).await,
+        Some("amazon") => music::resolve_amazon(url).await,
+        _ => return Err("enlace de música no soportado".into()),
+    }?;
+    let n = info.tracks.len();
+    let first = info
+        .tracks
+        .into_iter()
+        .next()
+        .ok_or_else(|| "sin pistas".to_string())?;
+    Ok((first, n))
+}
+
+/// Called from Kotlin: the music service for a URL ("spotify"/"deezer"/…) or ""
+/// when it is not a resolvable music link. Pure (no network), so it's cheap to
+/// call on every paste to decide the resolve-vs-getInfo path.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeDetectMusic<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    url: JString<'l>,
+) -> jni::sys::jstring {
+    let url: String = env.get_string(&url).map(Into::into).unwrap_or_default();
+    let src = yoink_music::music::detect_source(&url).unwrap_or("");
+    env.new_string(src)
+        .map(JString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Called from Kotlin: resolve a music link to its first track, returned as
+/// `title␟artists␟album␟year␟isrc␟durationMs␟coverUrl␟count` (U+001F between
+/// fields), or `ERR␟<message>`. Blocks on a tokio runtime.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeResolveMusic<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    url: JString<'l>,
+) -> jni::sys::jstring {
+    let url: String = env.get_string(&url).map(Into::into).unwrap_or_default();
+    let out = match block_on(resolve_first(&url)) {
+        Some(Ok((t, n))) => [
+            t.title,
+            t.artists,
+            t.album.unwrap_or_default(),
+            t.year.unwrap_or_default(),
+            t.isrc.unwrap_or_default(),
+            t.duration_ms.unwrap_or(0).to_string(),
+            t.cover_url.unwrap_or_default(),
+            n.to_string(),
+        ]
+        .join("\u{1f}"),
+        Some(Err(e)) => format!("ERR\u{1f}{e}"),
+        None => "ERR\u{1f}runtime".to_string(),
+    };
+    env.new_string(out)
+        .map(JString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Pick the best YouTube candidate for a track from a yt-dlp search dump.
+/// `entries_json` is the `-J --flat-playlist` output (a `{ "entries": [...] }`
+/// object); ranking is the shared spotDL-ported scorer. Returns the winner's
+/// watch URL, or "" if nothing clears the thresholds. Pure (no network).
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeBestMatch<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    entries_json: JString<'l>,
+    title: JString<'l>,
+    artists: JString<'l>,
+    duration_ms: jlong,
+) -> jni::sys::jstring {
+    let json: String = env.get_string(&entries_json).map(Into::into).unwrap_or_default();
+    let title: String = env.get_string(&title).map(Into::into).unwrap_or_default();
+    let artists: String = env.get_string(&artists).map(Into::into).unwrap_or_default();
+    let dur = (duration_ms > 0).then_some(duration_ms);
+    let url = yoink_music::matching::best_match_url(&json, &title, &artists, dur).unwrap_or_default();
+    env.new_string(url)
+        .map(JString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Tag a downloaded file with explicit source metadata (music import: the tags
+/// come from the resolved track, not a catalogue guess), fetching the cover and,
+/// when asked, LRCLIB lyrics. Blocks on a tokio runtime. Reuses yoink-tag.
+#[allow(clippy::too_many_arguments)]
+fn tag_with(
+    path: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    year: &str,
+    isrc: &str,
+    cover_url: &str,
+    want_lyrics: bool,
+) -> bool {
+    use yoink_tag::{
+        embed_lyrics, fetch_cover, fetch_lyrics, probe_duration, write_lrc, write_tags, ApplyFields,
+    };
+    let opt = |s: &str| (!s.is_empty()).then(|| s.to_string());
+    block_on(async move {
+        let cover = if cover_url.is_empty() {
+            None
+        } else {
+            fetch_cover(cover_url).await
+        };
+        let fields = ApplyFields {
+            path: path.to_string(),
+            title: opt(title),
+            artist: opt(artist),
+            album: opt(album),
+            year: opt(year),
+            genre: None,
+            track_number: None,
+            isrc: opt(isrc),
+            cover,
+        };
+        if write_tags(&fields).is_err() {
+            return false;
+        }
+        if want_lyrics {
+            let dur = probe_duration(path);
+            let album_opt = (!album.is_empty()).then_some(album);
+            let r = fetch_lyrics(title, artist, album_opt, dur).await;
+            if let Some(plain) = &r.plain {
+                let _ = embed_lyrics(path, plain);
+            }
+            if let Some(synced) = &r.synced {
+                let _ = write_lrc(path, synced);
+            }
+        }
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// Called from Kotlin after downloading a matched source: write the resolved
+/// track's own metadata + cover (and lyrics) into the file. Returns "ok" or "".
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    path: JString<'l>,
+    title: JString<'l>,
+    artist: JString<'l>,
+    album: JString<'l>,
+    year: JString<'l>,
+    isrc: JString<'l>,
+    cover_url: JString<'l>,
+    want_lyrics: jboolean,
+) -> jni::sys::jstring {
+    let g = |s: &JString<'l>, env: &mut JNIEnv<'l>| -> String {
+        env.get_string(s).map(Into::into).unwrap_or_default()
+    };
+    let path = g(&path, &mut env);
+    let title = g(&title, &mut env);
+    let artist = g(&artist, &mut env);
+    let album = g(&album, &mut env);
+    let year = g(&year, &mut env);
+    let isrc = g(&isrc, &mut env);
+    let cover_url = g(&cover_url, &mut env);
+    let ok = !path.is_empty()
+        && tag_with(
+            &path,
+            &title,
+            &artist,
+            &album,
+            &year,
+            &isrc,
+            &cover_url,
+            want_lyrics != 0,
+        );
+    env.new_string(if ok { "ok" } else { "" })
+        .map(JString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
 }
 
 /// Android `eframe::App` wrapper around the shared UI + the JNI engine.
