@@ -554,27 +554,6 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
 // --- music import (resolve a Spotify/Deezer/… link, match a YouTube source,
 //     tag with the source metadata) — all via the shared `yoink-music` crate ---
 
-/// Resolve a music-service URL to its first track + the track count, dispatching
-/// on the detected source (mirrors the backend's `resolve_music`).
-async fn resolve_first(url: &str) -> Result<(yoink_music::music::MusicTrack, usize), String> {
-    use yoink_music::music;
-    let info = match music::detect_source(url) {
-        Some("deezer") => music::resolve_deezer(url).await,
-        Some("spotify") => music::resolve_spotify(url).await,
-        Some("apple") => music::resolve_apple(url).await,
-        Some("tidal") => music::resolve_tidal(url).await,
-        Some("amazon") => music::resolve_amazon(url).await,
-        _ => return Err("enlace de música no soportado".into()),
-    }?;
-    let n = info.tracks.len();
-    let first = info
-        .tracks
-        .into_iter()
-        .next()
-        .ok_or_else(|| "sin pistas".to_string())?;
-    Ok((first, n))
-}
-
 /// Called from Kotlin: the music service for a URL ("spotify"/"deezer"/…) or ""
 /// when it is not a resolvable music link. Pure (no network), so it's cheap to
 /// call on every paste to decide the resolve-vs-getInfo path.
@@ -591,9 +570,10 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeDetectMusic<'l>(
         .unwrap_or(std::ptr::null_mut())
 }
 
-/// Called from Kotlin: resolve a music link to its first track, returned as
-/// `title␟artists␟album␟year␟isrc␟durationMs␟coverUrl␟count` (U+001F between
-/// fields), or `ERR␟<message>`. Blocks on a tokio runtime.
+/// Called from Kotlin: resolve a music link to its full tracklist, returned as
+/// the `MusicImportInfo` JSON (source/type/name/subtitle/cover_url/tracks[]/
+/// truncated), or `{"error": "<message>"}`. Kotlin parses it with org.json.
+/// Blocks on a tokio runtime.
 #[no_mangle]
 pub extern "system" fn Java_com_yoink_android_Engine_nativeResolveMusic<'l>(
     mut env: JNIEnv<'l>,
@@ -601,21 +581,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeResolveMusic<'l>(
     url: JString<'l>,
 ) -> jni::sys::jstring {
     let url: String = env.get_string(&url).map(Into::into).unwrap_or_default();
-    let out = match block_on(resolve_first(&url)) {
-        Some(Ok((t, n))) => [
-            t.title,
-            t.artists,
-            t.album.unwrap_or_default(),
-            t.year.unwrap_or_default(),
-            t.isrc.unwrap_or_default(),
-            t.duration_ms.unwrap_or(0).to_string(),
-            t.cover_url.unwrap_or_default(),
-            n.to_string(),
-        ]
-        .join("\u{1f}"),
-        Some(Err(e)) => format!("ERR\u{1f}{e}"),
-        None => "ERR\u{1f}runtime".to_string(),
-    };
+    let out = block_on(yoink_music::music::resolve_json(&url))
+        .unwrap_or_else(|| r#"{"error":"runtime"}"#.to_string());
     env.new_string(out)
         .map(JString::into_raw)
         .unwrap_or(std::ptr::null_mut())

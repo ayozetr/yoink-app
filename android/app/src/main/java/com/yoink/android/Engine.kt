@@ -13,6 +13,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 // The download engine, called from Rust (Engine.startDownload) and reporting
 // progress back to Rust (nativeProgress). youtubedl-android does the real work.
@@ -103,8 +104,7 @@ object Engine {
         wantLyrics: Boolean,
     ): String
 
-    // A resolved music-import track, kept so the download reuses the analysis
-    // instead of resolving the link twice. Keyed by the original music URL.
+    // One resolved music-import track.
     private class TrackMeta(
         val url: String,
         val title: String,
@@ -116,24 +116,69 @@ object Engine {
         val coverUrl: String,
     )
 
-    @Volatile
-    private var pendingTrack: TrackMeta? = null
+    // A resolved music link: its tracklist plus a header for the Inicio card.
+    // Cached so analysis and the download don't resolve the link twice.
+    private class MusicInfo(
+        val url: String,
+        val name: String,
+        val coverUrl: String,
+        val tracks: List<TrackMeta>,
+    )
 
-    // Resolve a music link to its first track (reusing the last analysis when it
-    // matches). Returns null on an unsupported link or a resolve failure.
-    private fun resolveTrack(url: String): TrackMeta? {
-        pendingTrack?.let { if (it.url == url) return it }
-        val blob = try {
+    @Volatile
+    private var pendingMusic: MusicInfo? = null
+
+    // A JSON string field, mapping an explicit null to "".
+    private fun jstr(o: JSONObject, key: String): String =
+        if (o.isNull(key)) "" else o.optString(key, "")
+
+    // Resolve a music link to its full tracklist (reusing the last analysis when
+    // it matches the URL). Returns null on an unsupported link or a failure. The
+    // Rust side returns the MusicImportInfo as JSON (or {"error": ...}).
+    private fun resolveMusic(url: String): MusicInfo? {
+        pendingMusic?.let { if (it.url == url) return it }
+        val json = try {
             nativeResolveMusic(url)
         } catch (t: Throwable) {
             Log.w("yoink", "resolveMusic failed", t)
             return null
         }
-        val f = blob.split('\u001f')
-        if (f.isEmpty() || f[0] == "ERR" || f.size < 7) return null
-        val track = TrackMeta(url, f[0], f[1], f[2], f[3], f[4], f[5].toLongOrNull() ?: 0L, f[6])
-        pendingTrack = track
-        return track
+        val info = try {
+            val obj = JSONObject(json)
+            if (obj.has("error")) {
+                Log.w("yoink", "resolve error: ${obj.optString("error")}")
+                return null
+            }
+            val arr = obj.optJSONArray("tracks") ?: return null
+            val list = ArrayList<TrackMeta>(arr.length())
+            for (i in 0 until arr.length()) {
+                val t = arr.getJSONObject(i)
+                list.add(
+                    TrackMeta(
+                        url,
+                        jstr(t, "title"),
+                        jstr(t, "artists"),
+                        jstr(t, "album"),
+                        jstr(t, "year"),
+                        jstr(t, "isrc"),
+                        if (t.isNull("duration_ms")) 0L else t.optLong("duration_ms", 0L),
+                        jstr(t, "cover_url"),
+                    ),
+                )
+            }
+            if (list.isEmpty()) return null
+            MusicInfo(
+                url,
+                jstr(obj, "name").ifEmpty { list[0].title },
+                jstr(obj, "cover_url").ifEmpty { list[0].coverUrl },
+                list,
+            )
+        } catch (e: Exception) {
+            Log.w("yoink", "parse resolve failed", e)
+            return null
+        }
+        pendingMusic = info
+        return info
     }
 
     // Run a yt-dlp search and return its raw "-J --flat-playlist" JSON for the
@@ -213,12 +258,20 @@ object Engine {
                 // A Spotify/Deezer/… link resolves to its track metadata (shared
                 // yoink-music) instead of going through yt-dlp getInfo.
                 if (nativeDetectMusic(url).isNotEmpty()) {
-                    val t = resolveTrack(url)
-                    if (t == null) {
-                        nativeInfoSafe(false, "no se pudo resolver el enlace de música", "", 0, "")
-                    } else {
-                        nativeInfoSafe(true, t.title, t.artists, (t.durationMs / 1000).toInt(), t.coverUrl)
-                        pushThumbnail(t.coverUrl)
+                    val m = resolveMusic(url)
+                    when {
+                        m == null ->
+                            nativeInfoSafe(false, "no se pudo resolver el enlace de música", "", 0, "")
+                        m.tracks.size == 1 -> {
+                            val t = m.tracks[0]
+                            nativeInfoSafe(true, t.title, t.artists, (t.durationMs / 1000).toInt(), t.coverUrl)
+                            pushThumbnail(t.coverUrl)
+                        }
+                        else -> {
+                            // Album/playlist: show the collection and its track count.
+                            nativeInfoSafe(true, m.name, "${m.tracks.size} canciones", 0, m.coverUrl)
+                            pushThumbnail(m.coverUrl)
+                        }
                     }
                     return@execute
                 }
@@ -298,44 +351,42 @@ object Engine {
         embedChapters: Boolean,
         embedLyrics: Boolean,
     ) {
-        val queued = Queue.start(url)
         io.execute {
             if (!waitUntilReady()) {
-                Queue.fail(queued, "el motor aún no está listo")
+                Queue.fail(Queue.start(url), "el motor aún no está listo")
                 report(-1, "el motor aún no está listo, prueba en unos segundos")
                 return@execute
             }
+            // Music import: resolve the link (one or many tracks) and download
+            // each from its best-matching YouTube source, tagged with the track's
+            // own metadata. Music is always audio, whatever the Vídeo/Audio toggle.
+            if (nativeDetectMusic(url).isNotEmpty()) {
+                val m = resolveMusic(url)
+                if (m == null || m.tracks.isEmpty()) {
+                    Queue.fail(Queue.start(url), "no se pudo resolver el enlace de música")
+                    report(-1, "no se pudo resolver el enlace de música")
+                    return@execute
+                }
+                for (t in m.tracks) {
+                    downloadMusicTrack(
+                        t, audioFormat, audioBitrate, embedLyrics,
+                        Queue.start("${t.artists} - ${t.title}"),
+                    )
+                }
+                pendingMusic = null
+                return@execute
+            }
+            // Normal yt-dlp download (video or audio).
+            val queued = Queue.start(url)
             try {
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                     "Yoink",
                 )
                 dir.mkdirs()
-                // Music import: a Spotify/Deezer/… link resolves to a track, and
-                // we download the best-matching YouTube source instead, then tag
-                // it with the track's own metadata.
-                val track = if (nativeDetectMusic(url).isNotEmpty()) resolveTrack(url) else null
-                if (nativeDetectMusic(url).isNotEmpty() && track == null) {
-                    Queue.fail(queued, "no se pudo resolver el enlace de música")
-                    report(-1, "no se pudo resolver el enlace de música")
-                    return@execute
-                }
-                var downloadUrl = url
-                if (track != null) {
-                    Queue.update(queued, 0, "buscando fuente…")
-                    report(0, "buscando fuente para: ${track.artists} - ${track.title}")
-                    downloadUrl = findYoutubeSource(track)
-                    if (downloadUrl.isEmpty()) {
-                        Queue.fail(queued, "sin coincidencia en YouTube")
-                        report(-1, "sin coincidencia en YouTube")
-                        return@execute
-                    }
-                }
-                // A music link always yields audio, whatever the Vídeo/Audio toggle.
-                val wantAudio = audioOnly || track != null
-                val req = YoutubeDLRequest(downloadUrl)
+                val req = YoutubeDLRequest(url)
                 req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
-                if (wantAudio) {
+                if (audioOnly) {
                     req.addOption("-x")
                     req.addOption("--audio-format", audioFormat)
                     // "320 kbps" -> "320K"
@@ -357,49 +408,29 @@ object Engine {
                 }
                 Log.i(
                     "yoink",
-                    "yt-dlp: " + if (wantAudio) {
-                        "audio $audioFormat $audioBitrate" +
-                            if (track != null) " (music ${track.artists} - ${track.title})" else ""
-                    } else {
-                        "video $quality $container subs=$embedSubs chapters=$embedChapters"
-                    },
+                    "yt-dlp: " + if (audioOnly) "audio $audioFormat $audioBitrate"
+                    else "video $quality $container subs=$embedSubs chapters=$embedChapters",
                 )
-                report(0, "iniciando: $downloadUrl")
+                report(0, "iniciando: $url")
                 YoutubeDL.getInstance().execute(req) { progress, _, line ->
                     val pct = progress.toInt()
                     Queue.update(queued, pct, if (line.isNullOrBlank()) "" else line)
                     report(pct, if (line.isNullOrBlank()) "descargando…" else line)
                 }
                 report(100, "completado → ${dir.absolutePath}")
+                // Record it in the history (title = the file that just landed).
                 val newest = dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
-                // Tag audio: a music import writes the resolved track's own
-                // metadata (title/artist/album/cover + lyrics); a plain audio
-                // download is auto-tagged from the catalogue. Best-effort.
-                if (newest != null && wantAudio) {
+                val title = newest?.nameWithoutExtension ?: url
+                // Auto-tag a plain audio download from the catalogue. Best-effort.
+                if (newest != null && audioOnly) {
                     try {
                         Queue.update(queued, 100, "⋯")
-                        if (track != null) {
-                            val ok = nativeTagWith(
-                                newest.absolutePath, track.title, track.artists, track.album,
-                                track.year, track.isrc, track.coverUrl, embedLyrics,
-                            )
-                            Log.i("yoink", "tagWith ${track.artists} - ${track.title}: $ok")
-                        } else {
-                            val matched = nativeAutotag(newest.absolutePath, "auto", embedLyrics)
-                            if (matched.isNotEmpty()) Log.i("yoink", "autotag: $matched")
-                        }
+                        val matched = nativeAutotag(newest.absolutePath, "auto", embedLyrics)
+                        if (matched.isNotEmpty()) Log.i("yoink", "autotag: $matched")
                     } catch (t: Throwable) {
-                        Log.w("yoink", "tagging failed", t)
+                        Log.w("yoink", "autotag failed", t)
                     }
                 }
-                // History/queue title: the resolved track for a music import, else
-                // the file that just landed.
-                val title = if (track != null) {
-                    "${track.artists} - ${track.title}"
-                } else {
-                    newest?.nameWithoutExtension ?: url
-                }
-                if (track != null) pendingTrack = null
                 Queue.finish(queued, title)
                 History.add(App.appContext, title)
             } catch (e: Exception) {
@@ -407,6 +438,66 @@ object Engine {
                 Queue.fail(queued, "error: ${e.message}")
                 report(-1, "error: ${e.message}")
             }
+        }
+    }
+
+    // Download one resolved music track from its best YouTube source, then tag it
+    // with the track's own metadata (+ cover, + lyrics). Runs on the io worker,
+    // with its own queue item. Best-effort: a no-match or error fails the item.
+    private fun downloadMusicTrack(
+        track: TrackMeta,
+        audioFormat: String,
+        audioBitrate: String,
+        embedLyrics: Boolean,
+        queued: Queue.Item,
+    ) {
+        try {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "Yoink",
+            )
+            dir.mkdirs()
+            Queue.update(queued, 0, "buscando fuente…")
+            report(0, "buscando fuente para: ${track.artists} - ${track.title}")
+            val src = findYoutubeSource(track)
+            if (src.isEmpty()) {
+                Queue.fail(queued, "sin coincidencia en YouTube")
+                report(-1, "sin coincidencia: ${track.artists} - ${track.title}")
+                return
+            }
+            val req = YoutubeDLRequest(src)
+            req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
+            req.addOption("-x")
+            req.addOption("--audio-format", audioFormat)
+            val kbps = audioBitrate.filter { it.isDigit() }
+            if (kbps.isNotEmpty()) req.addOption("--audio-quality", kbps + "K")
+            Log.i("yoink", "yt-dlp: audio $audioFormat $audioBitrate (music ${track.artists} - ${track.title})")
+            report(0, "iniciando: ${track.artists} - ${track.title}")
+            YoutubeDL.getInstance().execute(req) { progress, _, line ->
+                val pct = progress.toInt()
+                Queue.update(queued, pct, if (line.isNullOrBlank()) "" else line)
+                report(pct, if (line.isNullOrBlank()) "descargando…" else line)
+            }
+            val newest = dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+            if (newest != null) {
+                Queue.update(queued, 100, "⋯")
+                try {
+                    val ok = nativeTagWith(
+                        newest.absolutePath, track.title, track.artists, track.album,
+                        track.year, track.isrc, track.coverUrl, embedLyrics,
+                    )
+                    Log.i("yoink", "tagWith ${track.artists} - ${track.title}: $ok")
+                } catch (t: Throwable) {
+                    Log.w("yoink", "tagWith failed", t)
+                }
+            }
+            val title = "${track.artists} - ${track.title}"
+            Queue.finish(queued, title)
+            History.add(App.appContext, title)
+        } catch (e: Exception) {
+            Log.e("yoink", "music download failed", e)
+            Queue.fail(queued, "error: ${e.message}")
+            report(-1, "error: ${e.message}")
         }
     }
 }

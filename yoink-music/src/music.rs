@@ -180,6 +180,30 @@ fn deezer_track(
 }
 
 /// Resolve a Deezer track/album/playlist URL via the keyless public API.
+/// Resolve a music-service URL to its full tracklist, dispatching on the
+/// detected source (mirrors the backend's `resolve_music`).
+pub async fn resolve(url: &str) -> Result<MusicImportInfo, String> {
+    match detect_source(url) {
+        Some("deezer") => resolve_deezer(url).await,
+        Some("spotify") => resolve_spotify(url).await,
+        Some("apple") => resolve_apple(url).await,
+        Some("tidal") => resolve_tidal(url).await,
+        Some("amazon") => resolve_amazon(url).await,
+        _ => Err("enlace de música no soportado".into()),
+    }
+}
+
+/// Resolve and serialize the tracklist to JSON for FFI callers (the Android
+/// engine, which parses it with org.json), or an `{"error": "..."}` object on
+/// failure. Keeps serde_json on this side of the boundary.
+pub async fn resolve_json(url: &str) -> String {
+    match resolve(url).await {
+        Ok(info) => serde_json::to_string(&info)
+            .unwrap_or_else(|_| r#"{"error":"serialize"}"#.to_string()),
+        Err(e) => serde_json::json!({ "error": e }).to_string(),
+    }
+}
+
 pub async fn resolve_deezer(url: &str) -> Result<MusicImportInfo, String> {
     // Short share links (dzr.page.link/…) redirect to the canonical URL.
     let url = if deezer_re().is_match(url) {
