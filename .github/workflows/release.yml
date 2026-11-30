@@ -149,9 +149,95 @@ jobs:
           path: out/
           if-no-files-found: error
 
+  build-android:
+    name: Build Android APKs
+    needs: test
+    # Only tag builds produce installable (release-signed) APKs; dispatch runs
+    # skip it (no version tag to stamp). The job still succeeds with no artifact
+    # when the signing keystore secret is absent, so the release isn't blocked.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "android/rust -> target"
+      - uses: android-actions/setup-android@v3
+      # The minisign signer (same Tauri key format the other platforms use).
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli
+
+      # The release APK is installable only when release-signed; without the
+      # keystore secret we skip the build so the pipeline still goes green.
+      - name: Check for the Android signing keystore
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set — skipping the Android APK build (no update assets for Android this release)."
+          fi
+
+      - name: Install NDK
+        if: github.ref_type == 'tag' && steps.keystore.outputs.present == 'true'
+        run: sdkmanager --install "ndk;29.0.14206865" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build + sign the release APKs
+        if: github.ref_type == 'tag' && steps.keystore.outputs.present == 'true'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/29.0.14206865
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+          VER="${GITHUB_REF_NAME#v}"
+          ./gradlew --no-daemon assembleRelease -PyoinkVersion="$VER"
+
+      - name: Rename + minisign the APKs
+        if: github.ref_type == 'tag' && steps.keystore.outputs.present == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          APK_DIR=android/app/build/outputs/apk/release
+          mkdir -p out
+          cp "$APK_DIR/app-arm64-v8a-release.apk" "out/Yoink_${VER}_arm64-v8a.apk"
+          cp "$APK_DIR/app-x86_64-release.apk"   "out/Yoink_${VER}_x86_64.apk"
+          cargo tauri signer sign out/Yoink_"${VER}"_arm64-v8a.apk
+          cargo tauri signer sign out/Yoink_"${VER}"_x86_64.apk
+          ls -la out/
+
+      - name: Delete the keystore
+        if: always()
+        run: rm -f android/release.keystore
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag' && steps.keystore.outputs.present == 'true'
+        with:
+          name: android
+          path: out/
+          if-no-files-found: error
+
   release:
     name: Draft GitHub release
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-windows, build-android]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -169,21 +255,33 @@ jobs:
         with:
           name: windows
           path: dist
-      # Rebuild latest.json from BOTH signed assets (the linux artifact carries a
-      # linux-only one from its own job; this overwrites it with both platforms).
-      - name: Assemble latest.json (linux + windows)
+      # The android artifact is only produced when the signing keystore secret is
+      # set, so its absence must not fail the release.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: android
+          path: dist
+      # Rebuild latest.json from every signed asset present (each build job's own
+      # latest.json is linux/platform-local; this overwrites it with all of them).
+      # make_latest_json skips targets whose .sig is missing.
+      - name: Assemble latest.json (all platforms present)
         run: python scripts/make_latest_json_egui.py dist
       - run: ls -la dist/
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Only attach the assets that were actually built (android APKs appear
+          # only when the keystore secret is set).
+          assets=()
+          for f in dist/Yoink_*_amd64.AppImage dist/Yoink_*_x64-setup.exe dist/Yoink_*.apk dist/Yoink_*.apk.sig dist/latest.json; do
+            [ -e "$f" ] && assets+=("$f")
+          done
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
             --draft \
             --title "Yoink ${GITHUB_REF_NAME}" \
-            --notes "Draft release built by CI. Add the release notes (keep the \`<!-- /whatsnew -->\` marker), then publish — publishing makes latest.json live for the in-app updater and the legacy→egui migration (Linux AppImage + Windows installer)." \
-            dist/Yoink_*_amd64.AppImage \
-            dist/Yoink_*_x64-setup.exe \
-            dist/latest.json
+            --notes "Draft release built by CI. Add the release notes (keep the \`<!-- /whatsnew -->\` marker), then publish — publishing makes latest.json live for the in-app updater and the legacy→egui migration (Linux AppImage + Windows installer + Android APK)." \
+            "${assets[@]}"
           echo "::notice::Draft release created for ${GITHUB_REF_NAME} — add notes and publish."

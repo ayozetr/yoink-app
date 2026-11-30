@@ -47,10 +47,14 @@ def main() -> int:
     tag = f"v{version}"
     base = f"https://github.com/{REPO}/releases/download/{tag}"
 
-    # (target, asset filename) for each platform we may have built.
+    # (target, asset filename) for each platform we may have built. The android
+    # target keys are "android-<abi>", matching Build.SUPPORTED_ABIS[0] on the
+    # device (the Android updater looks itself up by that key).
     assets = {
         "linux-x86_64": f"Yoink_{version}_amd64.AppImage",
         "windows-x86_64": f"Yoink_{version}_x64-setup.exe",
+        "android-arm64-v8a": f"Yoink_{version}_arm64-v8a.apk",
+        "android-x86_64": f"Yoink_{version}_x86_64.apk",
     }
     platforms: dict[str, dict[str, str]] = {}
     for target, asset in assets.items():

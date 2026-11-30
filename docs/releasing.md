@@ -55,6 +55,47 @@ is also accepted by the legacy app's own updater (reading the same `latest.json`
 which is how existing users migrate to the egui build; from then on the egui app
 updates itself.
 
+## Android APK
+
+The `build-android` job builds one release APK per ABI (`arm64-v8a` for phones,
+`x86_64` for the emulator), **release-signs** each with the project's Android
+keystore, then **minisigns** them with the same updater key as the other
+platforms. `make_latest_json_egui.py` adds the `android-<abi>` targets, and the
+in-app updater (`android/.../Engine.kt` + `nativeCheckUpdate`/`nativeVerifyApk`)
+checks `latest.json` on launch, downloads the matching APK, verifies the minisign
+signature against the embedded `UPDATE_PUBKEY` (fail-closed, same key), and hands
+it to a `PackageInstaller` session for the user to confirm.
+
+**Two independent signatures, two purposes.** Android itself only installs an
+update whose **APK signature** matches the installed app — so the release
+keystore must stay the same across versions (losing it means users must uninstall
+and reinstall). The **minisign** signature is the updater's own integrity check,
+layered on top.
+
+**Required repo secrets** (the job is skipped, not failed, when they're absent —
+so Linux/Windows releases keep working until these are set):
+
+| Secret | What it is |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | the release keystore (`.jks`), base64-encoded |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore (store) password |
+| `ANDROID_KEY_ALIAS` | the key alias inside the keystore |
+| `ANDROID_KEY_PASSWORD` | that key's password |
+
+Create the keystore **once** (keep it safe and backed up — it's forever tied to
+the app's identity):
+
+```bash
+keytool -genkeypair -v -keystore yoink-release.jks -alias yoink \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 yoink-release.jks   # -> ANDROID_KEYSTORE_BASE64
+```
+
+The APK `versionName`/`versionCode` come from the release tag
+(`-PyoinkVersion=<x.y.z>`), so the tag, `desktop/Cargo.toml` and the APK stay in
+lockstep — the updater compares `latest.json`'s version against the installed
+APK's `versionName`.
+
 ## Troubleshooting
 
 - **AppImage won't start on another machine:** a system library wasn't bundled.

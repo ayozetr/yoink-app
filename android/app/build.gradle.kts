@@ -11,14 +11,41 @@ android {
         applicationId = "com.yoink.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Version from the release tag (CI passes -PyoinkVersion=<x.y.z>); the
+        // updater compares this against latest.json, so it must match the release.
+        val ver = (project.findProperty("yoinkVersion") as String?) ?: "0.1.0"
+        versionName = ver
+        versionCode = ver.split(".").let {
+            (it.getOrNull(0)?.toIntOrNull() ?: 0) * 10000 +
+                (it.getOrNull(1)?.toIntOrNull() ?: 0) * 100 +
+                (it.getOrNull(2)?.toIntOrNull() ?: 0)
+        }.coerceAtLeast(1)
         // ABIs are defined by the `splits` block below (abiFilters would conflict).
+    }
+
+    // Release signing from the keystore CI writes to the android/ root (from
+    // secrets). Absent (local/dev) → the release build is unsigned.
+    signingConfigs {
+        create("release") {
+            val ks = rootProject.file("release.keystore")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            if (rootProject.file("release.keystore").exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
