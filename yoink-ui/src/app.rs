@@ -78,6 +78,10 @@ pub struct YoinkApp {
     /// The preferences blob last persisted, so we only re-save when something
     /// actually changed.
     prefs_snapshot: String,
+    /// When set, the in-app folder browser is open at this path (Android, to pick
+    /// a download folder without launching a system picker — that crashes the
+    /// NativeActivity). `None` means the normal screens are shown.
+    browse: Option<String>,
     /// Display family for headings, so a theme toggle can re-apply the style.
     /// Desktop passes Gloock; mobile passes its own (Proportional for now).
     heading_family: FontFamily,
@@ -110,6 +114,7 @@ impl Default for YoinkApp {
             analyzing: false,
             last_analyzed: String::new(),
             prefs_snapshot: String::new(),
+            browse: None,
             heading_family: FontFamily::Proportional,
         }
     }
@@ -280,11 +285,15 @@ impl YoinkApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(6.0);
-                match self.tab {
-                    Tab::Inicio => self.inicio(ui, engine),
-                    Tab::Cola => self.cola(ui, engine),
-                    Tab::Historial => self.historial(ui, engine),
-                    Tab::Ajustes => self.ajustes(ui),
+                if self.browse.is_some() {
+                    self.folder_browser(ui, engine);
+                } else {
+                    match self.tab {
+                        Tab::Inicio => self.inicio(ui, engine),
+                        Tab::Cola => self.cola(ui, engine),
+                        Tab::Historial => self.historial(ui, engine),
+                        Tab::Ajustes => self.ajustes(ui, engine),
+                    }
                 }
                 ui.add_space(12.0);
             });
@@ -595,7 +604,7 @@ impl YoinkApp {
 
     // ---- Ajustes ----------------------------------------------------------
 
-    fn ajustes(&mut self, ui: &mut egui::Ui) {
+    fn ajustes(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         section(ui, &tl(self.lang, "m.sec.appearance").to_uppercase());
         ui.horizontal(|ui| {
             field_label(ui, tl(self.lang, "set.theme"));
@@ -629,6 +638,30 @@ impl YoinkApp {
         ui.separator();
 
         section(ui, &tl(self.lang, "set.downloads").to_uppercase());
+        // Download folder: a picker button (Android opens the system folder
+        // picker) plus the current destination below. Only platforms that
+        // override download_dir/pick_folder show a real path here.
+        if engine.download_dir().is_some() || cfg!(target_os = "android") {
+            ui.horizontal(|ui| {
+                field_label(ui, tl(self.lang, "m.set.folder"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(tl(self.lang, "m.set.folder.pick")).clicked() {
+                        // Open the in-app browser at the current folder (or the
+                        // shared-storage root), so no system picker is launched.
+                        self.browse = Some(
+                            engine
+                                .download_dir()
+                                .unwrap_or_else(|| "/storage/emulated/0".to_string()),
+                        );
+                    }
+                });
+            });
+            let dir = engine
+                .download_dir()
+                .unwrap_or_else(|| "Download/Yoink".to_string());
+            ui.label(RichText::new(dir).small().color(ui.visuals().weak_text_color()));
+            ui.add_space(4.0);
+        }
         toggle_row(ui, tl(self.lang, "set.normalize"), &mut self.normalize_audio);
         toggle_row(ui, tl(self.lang, "set.music_folders"), &mut self.music_folders);
         toggle_row(ui, tl(self.lang, "set.lyrics"), &mut self.fetch_lyrics);
@@ -647,6 +680,61 @@ impl YoinkApp {
                     .size(12.0),
             );
         });
+    }
+
+    /// The in-app folder browser (Android): navigate shared storage and pick a
+    /// download folder, listing directories with `std::fs` (the app has All-files
+    /// access). No system picker is launched — that destroys the egui surface and
+    /// crashes the NativeActivity.
+    fn folder_browser(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        let path = self.browse.clone().unwrap_or_default();
+        section(ui, &tl(self.lang, "m.folder.title").to_uppercase());
+        ui.label(
+            RichText::new(&path)
+                .small()
+                .color(ui.visuals().weak_text_color()),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button(tl(self.lang, "m.folder.use")).clicked() {
+                engine.set_download_dir(&path);
+                self.browse = None;
+            }
+            if ui.button(tl(self.lang, "action.cancel")).clicked() {
+                self.browse = None;
+            }
+        });
+        if self.browse.is_none() {
+            return;
+        }
+        ui.add_space(6.0);
+        ui.separator();
+        // Up one level.
+        if let Some(parent) = std::path::Path::new(&path).parent() {
+            let parent = parent.to_string_lossy().to_string();
+            if !parent.is_empty() && ui.button("..").clicked() {
+                self.browse = Some(parent);
+                return;
+            }
+        }
+        // Subdirectories, sorted, hidden ones skipped.
+        let mut dirs: Vec<String> = std::fs::read_dir(&path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| !n.starts_with('.'))
+            .collect();
+        dirs.sort_by_key(|d| d.to_lowercase());
+        for d in dirs {
+            // A trailing slash marks a folder (egui's default font has no folder
+            // glyph, so no emoji icon).
+            if ui.button(format!("{d}/")).clicked() {
+                self.browse = Some(format!("{}/{d}", path.trim_end_matches('/')));
+                return;
+            }
+        }
     }
 }
 

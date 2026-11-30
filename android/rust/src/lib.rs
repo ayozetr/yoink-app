@@ -53,6 +53,9 @@ static PENDING_PREFS: Mutex<Option<String>> = Mutex::new(None);
 /// The device locale code pushed from Kotlin at startup, consumed once to seed
 /// the initial language.
 static PENDING_LANG: Mutex<Option<String>> = Mutex::new(None);
+/// The current download folder (absolute path), pushed from Kotlin at startup
+/// and whenever the user picks a new one; the UI shows it in Settings.
+static DOWNLOAD_DIR: Mutex<Option<String>> = Mutex::new(None);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -98,6 +101,12 @@ impl DownloadEngine for JniEngine {
     }
     fn take_lang(&self) -> Option<String> {
         PENDING_LANG.lock().ok().and_then(|mut g| g.take())
+    }
+    fn download_dir(&self) -> Option<String> {
+        DOWNLOAD_DIR.lock().ok().and_then(|g| g.clone())
+    }
+    fn set_download_dir(&self, path: &str) {
+        call_engine_string(path, "setDownloadDir");
     }
 }
 
@@ -359,6 +368,26 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeLang<'l>(
     };
     if let Ok(mut l) = PENDING_LANG.lock() {
         *l = Some(text);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin at startup and whenever the user picks a new download
+/// folder: the absolute path the UI shows in Settings.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeDownloadDir<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    path: JString<'l>,
+) {
+    let text: String = match env.get_string(&path) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    if let Ok(mut d) = DOWNLOAD_DIR.lock() {
+        *d = if text.is_empty() { None } else { Some(text) };
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();

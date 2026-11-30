@@ -62,6 +62,11 @@ object Engine {
     @JvmStatic
     external fun nativeLang(code: String)
 
+    // Hands the Rust UI the current download folder (absolute path) to show in
+    // Settings; "" means the default (Download/Yoink).
+    @JvmStatic
+    external fun nativeDownloadDir(path: String)
+
     // Hands the Rust UI the live download queue (U+001E between records, U+001F
     // between title/detail/percent), for the Cola tab.
     @JvmStatic
@@ -212,6 +217,53 @@ object Engine {
             if (url.isNotEmpty()) return url
         }
         return ""
+    }
+
+    // The download destination: the user-picked folder (persisted) or the default
+    // Download/Yoink. Created if missing.
+    fun downloadDir(): File {
+        val custom = try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                .getString("download_dir", null)
+        } catch (t: Throwable) {
+            null
+        }
+        val dir = if (!custom.isNullOrEmpty()) {
+            File(custom)
+        } else {
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Yoink")
+        }
+        dir.mkdirs()
+        return dir
+    }
+
+    // Called from Rust (the in-app folder browser's "Use this folder"): persist
+    // the chosen folder and tell the UI about it.
+    @JvmStatic
+    fun setDownloadDir(path: String) {
+        try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                .edit().putString("download_dir", path).apply()
+        } catch (t: Throwable) {
+            Log.e("yoink", "setDownloadDir failed", t)
+        }
+        pushDownloadDir()
+        report(0, "carpeta de descargas: $path")
+    }
+
+    // Push the current folder (or "" for the default) to the Rust UI.
+    fun pushDownloadDir() {
+        val path = try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                .getString("download_dir", "") ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+        try {
+            nativeDownloadDir(path)
+        } catch (t: Throwable) {
+            Log.e("yoink", "nativeDownloadDir failed", t)
+        }
     }
 
     // Called from Rust when a preference changes; persist the opaque blob.
@@ -383,11 +435,7 @@ object Engine {
             // Normal yt-dlp download (video or audio).
             val queued = Queue.start(url)
             try {
-                val dir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                    "Yoink",
-                )
-                dir.mkdirs()
+                val dir = downloadDir()
                 val req = YoutubeDLRequest(url)
                 req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
                 PoTokenMinter.extractorArgs(App.appContext, poToken, url)?.let {
@@ -460,11 +508,7 @@ object Engine {
         queued: Queue.Item,
     ) {
         try {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "Yoink",
-            )
-            dir.mkdirs()
+            val dir = downloadDir()
             Queue.update(queued, 0, "buscando fuente…")
             report(0, "buscando fuente para: ${track.artists} - ${track.title}")
             val src = findYoutubeSource(track, poToken)

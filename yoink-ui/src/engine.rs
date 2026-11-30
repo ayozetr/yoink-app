@@ -117,4 +117,13 @@ pub trait DownloadEngine {
     fn take_lang(&self) -> Option<String> {
         None
     }
+
+    /// The current download folder to display in Settings, or None for the
+    /// platform default. Default: none (desktop manages its own location).
+    fn download_dir(&self) -> Option<String> {
+        None
+    }
+
+    /// Persist a new download folder chosen in the in-app browser. Default: no-op.
+    fn set_download_dir(&self, _path: &str) {}
 }

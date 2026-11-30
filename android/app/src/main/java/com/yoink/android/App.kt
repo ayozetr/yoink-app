@@ -31,6 +31,8 @@ class App : Application() {
         // Restore saved preferences (theme, download defaults) into the UI.
         val savedPrefs = getSharedPreferences("yoink", Context.MODE_PRIVATE).getString("prefs", null)
         if (!savedPrefs.isNullOrEmpty()) Engine.nativePrefs(savedPrefs)
+        // Show the saved download folder (or the default) in Settings.
+        Engine.pushDownloadDir()
         Thread {
             try {
                 YoutubeDL.getInstance().init(this)
