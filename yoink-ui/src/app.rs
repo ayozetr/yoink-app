@@ -15,6 +15,11 @@ use crate::i18n::{tl, Lang};
 use egui::{Color32, FontFamily, RichText, Sense};
 use std::time::Duration;
 
+/// The main content column is capped at this width (points): phones are
+/// narrower so it fills the screen, while landscape and tablets center it so
+/// text, controls and the thumbnail don't stretch across the whole display.
+const CONTENT_MAX_WIDTH: f32 = 600.0;
+
 /// The four bottom-nav destinations. Registro lives inside Ajustes on mobile.
 #[derive(PartialEq, Eq, Clone, Copy, Default)]
 pub enum Tab {
@@ -56,6 +61,10 @@ pub struct YoinkApp {
     /// bot" wall (Android only; opt-in, like the desktop's auto mode). The engine
     /// decides whether to act on it.
     pub po_token: bool,
+    /// The window height in points, sampled at the top of `ui()` each frame, so
+    /// the metadata thumbnail can cap its height to a fraction of the screen
+    /// (keeps the options visible in landscape).
+    screen_h: f32,
     /// System-bar insets in points, set by the platform wrapper each frame (the
     /// status bar at the top, the gesture/navigation bar at the bottom). Android
     /// fills these from its content rect; desktop and web leave them at 0. Added
@@ -106,6 +115,7 @@ impl Default for YoinkApp {
             fetch_lyrics: true,
             check_updates: true,
             po_token: false,
+            screen_h: 0.0,
             safe_top: 0.0,
             safe_bottom: 0.0,
             info: None,
@@ -206,6 +216,9 @@ impl YoinkApp {
     /// Render one frame into the root `Ui` that eframe 0.37 hands to
     /// `eframe::App::ui`. Platform-agnostic: desktop and Android both call this.
     pub fn ui(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        // Sample the window height before the panels consume it, for the
+        // thumbnail's height cap (see info_card).
+        self.screen_h = ui.available_height();
         // Seed the language from the device locale (platform-pushed) before a
         // persisted choice, if any, overrides it below.
         if let Some(code) = engine.take_lang() {
@@ -280,21 +293,32 @@ impl YoinkApp {
             ui.add_space(6.0 + pad_bottom);
         });
 
-        // Central content for the active tab.
+        // Central content for the active tab, in a centered column capped at a
+        // readable width: full width on a phone, centered on landscape/tablets so
+        // text lines and the thumbnail don't stretch across the whole screen.
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(6.0);
-                if self.browse.is_some() {
-                    self.folder_browser(ui, engine);
-                } else {
-                    match self.tab {
-                        Tab::Inicio => self.inicio(ui, engine),
-                        Tab::Cola => self.cola(ui, engine),
-                        Tab::Historial => self.historial(ui, engine),
-                        Tab::Ajustes => self.ajustes(ui, engine),
-                    }
-                }
+                let avail = ui.available_width();
+                let col = avail.min(CONTENT_MAX_WIDTH);
+                let margin = ((avail - col) * 0.5).max(0.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(margin);
+                    ui.vertical(|ui| {
+                        ui.set_max_width(col);
+                        if self.browse.is_some() {
+                            self.folder_browser(ui, engine);
+                        } else {
+                            match self.tab {
+                                Tab::Inicio => self.inicio(ui, engine),
+                                Tab::Cola => self.cola(ui, engine),
+                                Tab::Historial => self.historial(ui, engine),
+                                Tab::Ajustes => self.ajustes(ui, engine),
+                            }
+                        }
+                    });
+                });
                 ui.add_space(12.0);
             });
 
@@ -490,11 +514,26 @@ impl YoinkApp {
             if let Some(tex) = &self.thumbnail {
                 let avail = ui.available_width();
                 let size = tex.size_vec2();
-                let h = if size.x > 0.0 { avail * size.y / size.x } else { avail * 9.0 / 16.0 };
-                ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                    tex.id(),
-                    egui::vec2(avail, h),
-                )));
+                let aspect = if size.x > 0.0 { size.y / size.x } else { 9.0 / 16.0 };
+                // Cap the height to a fraction of the window so a short/landscape
+                // layout keeps the options visible; keep the aspect and center it.
+                let max_h = if self.screen_h > 0.0 {
+                    (self.screen_h * 0.3).clamp(130.0, 280.0)
+                } else {
+                    260.0
+                };
+                let mut w = avail;
+                let mut h = w * aspect;
+                if h > max_h {
+                    h = max_h;
+                    w = h / aspect;
+                }
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                        tex.id(),
+                        egui::vec2(w, h),
+                    )));
+                });
                 ui.add_space(8.0);
             }
 
