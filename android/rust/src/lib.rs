@@ -62,6 +62,10 @@ static UPDATE_INFO: Mutex<Option<String>> = Mutex::new(None);
 /// Live-search results pushed from Kotlin as a JSON array of {title,url,subtitle},
 /// read once by the UI. `None` when no fresh results are pending.
 static SEARCH_RESULTS: Mutex<Option<String>> = Mutex::new(None);
+/// Search results' thumbnails pushed from Kotlin as (hit url, width, height,
+/// rgba), drained by the UI each frame.
+type SearchThumb = (String, u32, u32, Vec<u8>);
+static SEARCH_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -129,6 +133,9 @@ impl DownloadEngine for JniEngine {
     }
     fn search(&self, query: &str, source: &str) {
         call_engine_string(&format!("{source}\u{1f}{query}"), "search");
+    }
+    fn take_search_thumbs(&self) -> Vec<SearchThumb> {
+        SEARCH_THUMBS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
     }
     fn paste_clipboard(&self) {
         // Kotlin reads the clipboard on the main thread and hands the text back
@@ -982,6 +989,41 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSearchResults<'l>(
     let json: String = env.get_string(&json).map(Into::into).unwrap_or_default();
     if let Ok(mut g) = SEARCH_RESULTS.lock() {
         *g = Some(json);
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin with one search result's thumbnail: the hit's url and
+/// `width`×`height` RGBA8 pixels. Queued for the UI to upload as a texture.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeSearchThumb<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    url: JString<'l>,
+    width: jint,
+    height: jint,
+    pixels: JByteArray<'l>,
+) {
+    let url: String = match env.get_string(&url) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let (w, h) = (width.max(0) as u32, height.max(0) as u32);
+    let bytes = match env.convert_byte_array(&pixels) {
+        Ok(b) => b,
+        Err(_) => return,
+    };
+    if w == 0 || h == 0 || bytes.len() != (w as usize) * (h as usize) * 4 {
+        return;
+    }
+    if let Ok(mut g) = SEARCH_THUMBS.lock() {
+        // A stale search's thumbnails are dropped by the UI; keep the queue short.
+        if g.len() >= 32 {
+            g.remove(0);
+        }
+        g.push((url, w, h, bytes));
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();

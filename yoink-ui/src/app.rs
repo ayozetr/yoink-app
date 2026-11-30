@@ -92,6 +92,11 @@ pub struct YoinkApp {
     /// Live-search state (when the bar holds a query, not a URL).
     search_source: String,
     search_hits: Vec<SearchHit>,
+    /// The results' thumbnails by hit url, uploaded as they arrive.
+    search_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
+    /// The search result just picked (its url, what the result already said and
+    /// its thumbnail), shown on the card at once while the link is analyzed.
+    preview: Option<(String, VideoInfo, Option<egui::TextureHandle>)>,
     /// The last query handed to the engine, and the time a pending query was last
     /// edited (to debounce typing before firing a search).
     last_searched: String,
@@ -147,6 +152,8 @@ impl Default for YoinkApp {
             last_analyzed: String::new(),
             search_source: "youtube".to_string(),
             search_hits: Vec::new(),
+            search_thumbs: std::collections::HashMap::new(),
+            preview: None,
             last_searched: String::new(),
             search_at: None,
             searching: false,
@@ -580,13 +587,22 @@ impl YoinkApp {
             self.info = None;
             self.info_error = None;
             self.thumbnail = None;
+            if let Some((url, info, thumb)) = self.preview.take() {
+                if url == trimmed {
+                    self.info = Some(info);
+                    self.thumbnail = thumb;
+                }
+            }
             self.analyzing = true;
             engine.request_info(&trimmed);
         }
 
-        // Upload the thumbnail's pixels as a texture once they arrive.
-        if self.thumbnail.is_none() {
-            if let Some((w, h, rgba)) = engine.take_thumbnail() {
+        // Upload the thumbnail's pixels as a texture once they arrive. The engine
+        // sends a link's thumbnail after its metadata, so one that comes while a
+        // link is still being analyzed is the previous link's and is dropped; the
+        // real one replaces a search result's preview.
+        if let Some((w, h, rgba)) = engine.take_thumbnail() {
+            if !self.analyzing {
                 let (w, h) = (w as usize, h as usize);
                 if w > 0 && h > 0 && rgba.len() == w * h * 4 {
                     let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
@@ -717,27 +733,17 @@ impl YoinkApp {
     fn search_bar(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine, query: &str) {
         let now = ui.input(|i| i.time);
 
-        // Source toggle.
+        // Source toggle, the same control as Video / Audio.
         let prev_source = self.search_source.clone();
-        ui.columns(2, |cols| {
-            if cols[0]
-                .selectable_label(self.search_source == "youtube", "   YouTube   ")
-                .clicked()
-            {
-                self.search_source = "youtube".to_string();
-            }
-            if cols[1]
-                .selectable_label(self.search_source == "soundcloud", "   SoundCloud   ")
-                .clicked()
-            {
-                self.search_source = "soundcloud".to_string();
-            }
-        });
+        if let Some(youtube) =
+            segmented(ui, self.search_source == "youtube", "YouTube", "SoundCloud", self.dark)
+        {
+            self.search_source = if youtube { "youtube" } else { "soundcloud" }.to_string();
+        }
         if self.search_source != prev_source {
             self.last_searched.clear(); // re-search on the new source
             self.search_hits.clear();
         }
-        ui.add_space(10.0);
 
         // Debounce typing, then fire a single search.
         if query != self.last_searched {
@@ -756,7 +762,20 @@ impl YoinkApp {
         }
         if let Some(hits) = engine.take_search() {
             self.search_hits = hits;
+            self.search_thumbs.clear();
             self.searching = false;
+        }
+        for (url, w, h, rgba) in engine.take_search_thumbs() {
+            // A thumbnail of an older search has no hit to go with any more.
+            if self.search_hits.iter().any(|hit| hit.url == url) {
+                let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                let tex = ui.ctx().load_texture(
+                    format!("yoink-search-{url}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.search_thumbs.insert(url, tex);
+            }
         }
 
         // Results.
@@ -767,27 +786,95 @@ impl YoinkApp {
             return;
         }
         let mut pick = None;
+        let pal = crate::theme::palette(self.dark);
+        let square = self.search_source == "soundcloud";
         for hit in &self.search_hits {
-            let r = egui::Frame::group(ui.style())
+            let r = egui::Frame::new()
+                .fill(pal.surface)
+                .stroke(egui::Stroke::new(1.0, pal.line))
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(&hit.title).strong());
-                        if !hit.subtitle.is_empty() {
-                            ui.label(
-                                RichText::new(&hit.subtitle)
-                                    .color(ui.visuals().weak_text_color())
-                                    .size(12.0),
-                            );
+                    ui.horizontal(|ui| {
+                        // The thumbnail (16:9 for YouTube, square cover art for
+                        // SoundCloud), a placeholder with a note until it loads.
+                        let size = if square {
+                            egui::vec2(64.0, 64.0)
+                        } else {
+                            egui::vec2(112.0, 63.0)
+                        };
+                        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                        let radius = egui::CornerRadius::same(8);
+                        match self.search_thumbs.get(&hit.url) {
+                            Some(tex) => {
+                                // Cover the box: crop the image's longer side.
+                                let t = tex.size_vec2();
+                                let (box_aspect, img_aspect) = (size.x / size.y, t.x / t.y.max(1.0));
+                                let uv = if img_aspect > box_aspect {
+                                    let f = box_aspect / img_aspect;
+                                    egui::Rect::from_min_max(
+                                        egui::pos2((1.0 - f) / 2.0, 0.0),
+                                        egui::pos2((1.0 + f) / 2.0, 1.0),
+                                    )
+                                } else {
+                                    let f = img_aspect / box_aspect;
+                                    egui::Rect::from_min_max(
+                                        egui::pos2(0.0, (1.0 - f) / 2.0),
+                                        egui::pos2(1.0, (1.0 + f) / 2.0),
+                                    )
+                                };
+                                egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
+                                    .uv(uv)
+                                    .corner_radius(radius)
+                                    .paint_at(ui, rect);
+                            }
+                            None => {
+                                ui.painter().rect_filled(rect, radius, pal.surface_hi);
+                                crate::icons::img("queue", 22.0, pal.fg_dim).paint_at(
+                                    ui,
+                                    egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 22.0)),
+                                );
+                            }
                         }
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            // The title on at most two lines, cut with an ellipsis.
+                            let mut job = egui::text::LayoutJob::simple(
+                                hit.title.clone(),
+                                egui::FontId::proportional(14.5),
+                                pal.fg,
+                                ui.available_width(),
+                            );
+                            job.wrap.max_rows = 2;
+                            ui.label(job);
+                            if !hit.subtitle.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&hit.subtitle).size(12.5).color(pal.fg_dim),
+                                    )
+                                    .truncate(),
+                                );
+                            }
+                        });
                     });
                 })
                 .response
                 .interact(Sense::click());
             if r.clicked() {
                 pick = Some(hit.url.clone());
+                self.preview = Some((
+                    hit.url.clone(),
+                    VideoInfo {
+                        title: hit.title.clone(),
+                        uploader: hit.subtitle.clone(),
+                        ..Default::default()
+                    },
+                    self.search_thumbs.get(&hit.url).cloned(),
+                ));
             }
-            ui.add_space(6.0);
+            ui.add_space(8.0);
         }
         if let Some(url) = pick {
             self.url = url;
@@ -881,16 +968,7 @@ impl YoinkApp {
                     .inner_margin(egui::Margin::symmetric(14, 12))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        if self.analyzing {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.add_space(6.0);
-                                ui.label(
-                                    RichText::new(tl(self.lang, "inicio.analyzing"))
-                                        .color(pal.fg_dim),
-                                );
-                            });
-                        } else if let Some(info) = &self.info {
+                        if let Some(info) = &self.info {
                             let title = if info.title.is_empty() {
                                 tl(self.lang, "m.inicio.ready")
                             } else {
@@ -910,6 +988,19 @@ impl YoinkApp {
                                 ui.add_space(4.0);
                                 ui.label(RichText::new(meta).size(13.5).color(pal.fg_dim));
                             }
+                            if self.analyzing {
+                                ui.add_space(8.0);
+                            }
+                        }
+                        if self.analyzing {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(tl(self.lang, "inicio.analyzing"))
+                                        .color(pal.fg_dim),
+                                );
+                            });
                         } else if let Some(err) = &self.info_error {
                             ui.label(RichText::new(err).color(pal.err));
                         }

@@ -98,6 +98,11 @@ object Engine {
     @JvmStatic
     external fun nativeSearchResults(json: String)
 
+    // Hands the Rust UI one search result's thumbnail (keyed by the hit's url) as
+    // width x height RGBA8 pixels.
+    @JvmStatic
+    external fun nativeSearchThumb(url: String, width: Int, height: Int, pixels: ByteArray)
+
     // Hands the Rust UI the live download queue (U+001E between records, U+001F
     // between title/detail/percent), for the Cola tab.
     @JvmStatic
@@ -230,6 +235,8 @@ object Engine {
     // newer query's.
     private val searchExec = Executors.newSingleThreadExecutor()
     private val searchGen = AtomicInteger(0)
+    // The results' thumbnails load three at a time, beside the search itself.
+    private val thumbExec = Executors.newFixedThreadPool(3)
 
     // Called from Rust with "source\u001Fquery"; runs yt/sc search and pushes a
     // JSON array of {title,url,subtitle} back for the dropdown.
@@ -248,6 +255,7 @@ object Engine {
                 val raw = searchJson("$prefix$query", false)
                 if (gen != searchGen.get()) return@execute
                 val out = JSONArray()
+                val thumbs = ArrayList<Pair<String, String>>() // hit url -> thumbnail url
                 val entries = JSONObject(raw).optJSONArray("entries")
                 if (entries != null) {
                     for (i in 0 until entries.length()) {
@@ -266,18 +274,58 @@ object Engine {
                             if (who.isNotEmpty()) append(who)
                             if (dur > 0) {
                                 if (isNotEmpty()) append(" · ")
-                                append("%d:%02d".format(dur / 60, dur % 60))
+                                append(
+                                    if (dur >= 3600) "%d:%02d:%02d".format(dur / 3600, dur / 60 % 60, dur % 60)
+                                    else "%d:%02d".format(dur / 60, dur % 60),
+                                )
                             }
                         }
                         out.put(JSONObject().put("title", title).put("url", url).put("subtitle", sub))
+                        searchThumb(e)?.let { thumbs.add(url to it) }
                     }
                 }
                 if (gen == searchGen.get()) nativeSearchResults(out.toString())
+                // The results show at once; their thumbnails pop in as they load,
+                // a few at a time, unless a newer search has replaced them.
+                for ((hit, thumb) in thumbs) {
+                    thumbExec.execute {
+                        if (gen != searchGen.get()) return@execute
+                        val (w, h, rgba) = fetchRgba(thumb, 240) ?: return@execute
+                        if (gen == searchGen.get()) {
+                            try {
+                                nativeSearchThumb(hit, w, h, rgba)
+                            } catch (t: Throwable) {
+                                Log.e("yoink", "nativeSearchThumb failed", t)
+                            }
+                        }
+                    }
+                }
             } catch (t: Throwable) {
                 Log.w("yoink", "search error", t)
                 if (gen == searchGen.get()) nativeSearchResults("[]")
             }
         }
+    }
+
+    // A search entry's thumbnail for the results list: the smallest one at least
+    // 200 px wide (YouTube gives 360 and 720, SoundCloud 16 to 500), else the
+    // widest there is. Null when the entry has none.
+    private fun searchThumb(e: JSONObject): String? {
+        val list = e.optJSONArray("thumbnails")
+        var best: Pair<Int, String>? = null
+        var widest: Pair<Int, String>? = null
+        if (list != null) {
+            for (i in 0 until list.length()) {
+                val t = list.optJSONObject(i) ?: continue
+                val u = t.optString("url")
+                if (!u.startsWith("https://")) continue
+                val w = t.optInt("width", 0)
+                if (w >= 200 && (best == null || w < best.first)) best = w to u
+                if (widest == null || w > widest.first) widest = w to u
+            }
+        }
+        return (best ?: widest)?.second
+            ?: e.optString("thumbnail").takeIf { it.startsWith("https://") }
     }
 
     // Run a yt-dlp search and return its raw "-J --flat-playlist" JSON for the
@@ -648,7 +696,18 @@ object Engine {
     // Runs on the caller's thread (the metadata executor), after the text card
     // is already up, so the image just pops in when ready.
     private fun pushThumbnail(thumbUrl: String) {
-        if (thumbUrl.isEmpty()) return
+        val (w, h, rgba) = fetchRgba(thumbUrl, 640) ?: return
+        try {
+            nativeThumbnail(w, h, rgba)
+        } catch (t: Throwable) {
+            Log.e("yoink", "nativeThumbnail failed", t)
+        }
+    }
+
+    // Downloads an image and decodes it to (width, height, RGBA8 pixels), at most
+    // `maxW` wide. Null on any failure. Runs on the caller's thread.
+    private fun fetchRgba(thumbUrl: String, maxW: Int): Triple<Int, Int, ByteArray>? {
+        if (thumbUrl.isEmpty()) return null
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(thumbUrl).openConnection() as HttpURLConnection).apply {
@@ -666,7 +725,7 @@ object Engine {
                     val n = input.read(chunk)
                     if (n < 0) break
                     total += n
-                    if (total > 10 * 1024 * 1024) return // a cover is never this big
+                    if (total > 10 * 1024 * 1024) return null // a cover is never this big
                     buf.write(chunk, 0, n)
                 }
                 buf.toByteArray()
@@ -677,15 +736,14 @@ object Engine {
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
                 bounds.outWidth > 12000 || bounds.outHeight > 12000
             ) {
-                return
+                return null
             }
             // Cap the width so the JNI copy and texture stay small. Downsample
             // while decoding so a large image never fully inflates.
-            val maxW = 640
             var sample = 1
             while (bounds.outWidth / sample > maxW * 2) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
             val scaled = if (bmp.width > maxW) {
                 Bitmap.createScaledBitmap(bmp, maxW, bmp.height * maxW / bmp.width, true)
             } else {
@@ -703,13 +761,10 @@ object Engine {
                 rgba[i * 4 + 2] = (p and 0xFF).toByte() // B
                 rgba[i * 4 + 3] = ((p shr 24) and 0xFF).toByte() // A
             }
-            try {
-                nativeThumbnail(w, h, rgba)
-            } catch (t: Throwable) {
-                Log.e("yoink", "nativeThumbnail failed", t)
-            }
+            return Triple(w, h, rgba)
         } catch (e: Exception) {
             Log.w("yoink", "thumbnail fetch failed", e)
+            return null
         } finally {
             conn?.disconnect()
         }

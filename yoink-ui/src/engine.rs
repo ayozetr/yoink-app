@@ -169,6 +169,11 @@ pub trait DownloadEngine {
     fn take_search(&self) -> Option<Vec<SearchHit>> {
         None
     }
+    /// Search results' thumbnails that arrived since the last call, as
+    /// `(hit url, width, height, rgba)`; they come after the results themselves.
+    fn take_search_thumbs(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
+        Vec::new()
+    }
 
     /// The app's brand logo as `(width, height, row-major RGBA8)`, for the Inicio
     /// header. The UI loads it into a texture once. Default: none (a drawn mark is
