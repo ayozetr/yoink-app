@@ -38,11 +38,32 @@ class App : Application() {
                 YoutubeDL.getInstance().init(this)
                 FFmpeg.getInstance().init(this)
                 // The yt-dlp bundled in the AAR is outdated vs YouTube, so pull a
-                // fresh one on startup (nightly tracks YouTube changes fastest).
-                Engine.report(0, "actualizando yt-dlp…")
-                val status = YoutubeDL.getInstance()
-                    .updateYoutubeDL(this, YoutubeDL.UpdateChannel.NIGHTLY)
-                Engine.report(0, "yt-dlp: $status")
+                // fresh one (nightly tracks YouTube changes fastest). Links can't be
+                // analyzed until this ends, so it runs at most once a day, and again
+                // after the app itself updates (which may restore the bundled one).
+                val prefs = getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                @Suppress("DEPRECATION")
+                val appVersion = packageManager.getPackageInfo(packageName, 0).versionCode
+                val lastUpdate = prefs.getLong("ytdlp_updated_at", 0L)
+                val sameApp = prefs.getInt("ytdlp_updated_app", -1) == appVersion
+                if (!sameApp || System.currentTimeMillis() - lastUpdate > YTDLP_UPDATE_EVERY_MS) {
+                    Engine.report(0, "actualizando yt-dlp…")
+                    val started = System.currentTimeMillis()
+                    try {
+                        val status = YoutubeDL.getInstance()
+                            .updateYoutubeDL(this, YoutubeDL.UpdateChannel.NIGHTLY)
+                        prefs.edit()
+                            .putLong("ytdlp_updated_at", System.currentTimeMillis())
+                            .putInt("ytdlp_updated_app", appVersion)
+                            .apply()
+                        Engine.report(0, "yt-dlp: $status")
+                    } catch (e: Exception) {
+                        // Offline or GitHub down: the yt-dlp on disk still works.
+                        Log.w("yoink", "yt-dlp update failed", e)
+                        Engine.report(0, "yt-dlp: no se pudo actualizar")
+                    }
+                    Log.i("yoink", "yt-dlp update took ${System.currentTimeMillis() - started} ms")
+                }
                 Engine.ready = true
                 Engine.report(0, "motor listo (yt-dlp + ffmpeg)")
             } catch (e: Exception) {
@@ -61,5 +82,8 @@ class App : Application() {
 
     companion object {
         lateinit var appContext: Application
+
+        // How often the startup yt-dlp update runs at most.
+        private const val YTDLP_UPDATE_EVERY_MS = 24L * 60 * 60 * 1000
     }
 }
