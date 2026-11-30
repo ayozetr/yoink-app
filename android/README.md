@@ -114,6 +114,12 @@ AGP packages the APK (`app/build/outputs/apk/debug/`).
 - [ ] SAF folder-picker so the user can choose the download location (All-files
       access to Download/Yoink already works)
 - [ ] APK self-update from GitHub releases + minisign verification
-- [ ] PO-token handling (check whether youtubedl-android already covers it)
+- [x] PO-token handling (opt-in, like the desktop): an offscreen WebView mints a
+      YouTube session PO token with bgutils-js (bundled from `android/minter` to
+      `assets/po_minter.js`; run `npm install && npm run build` there to
+      regenerate) so yt-dlp clears the "confirm you're not a bot" wall without
+      cookies. PoTokenMinter.kt caches it 6 h and Engine attaches it via
+      `--extractor-args` to YouTube downloads, music sources and the match search.
+      Toggle in Ajustes (off by default). Verified minting + reuse on the emulator.
 - [ ] Switch NativeActivity → GameActivity for better lifecycle/IME
 - [ ] Per-ABI APK split (halves the ~65 MB) + `useLegacyPackaging`/strip tuning
