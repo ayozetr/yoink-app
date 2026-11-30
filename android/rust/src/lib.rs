@@ -56,6 +56,9 @@ static PENDING_LANG: Mutex<Option<String>> = Mutex::new(None);
 /// The current download folder (absolute path), pushed from Kotlin at startup
 /// and whenever the user picks a new one; the UI shows it in Settings.
 static DOWNLOAD_DIR: Mutex<Option<String>> = Mutex::new(None);
+/// A newer release found by the update check, as `version␟url␟signature`; the UI
+/// reads it once to show the update banner. `None` when up to date / not checked.
+static UPDATE_INFO: Mutex<Option<String>> = Mutex::new(None);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -107,6 +110,19 @@ impl DownloadEngine for JniEngine {
     }
     fn set_download_dir(&self, path: &str) {
         call_engine_string(path, "setDownloadDir");
+    }
+    fn check_update(&self) {
+        call_engine_string("", "checkUpdate");
+    }
+    fn take_update(&self) -> Option<String> {
+        // UPDATE_INFO is "version␟url␟sig"; the banner only needs the version.
+        UPDATE_INFO
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|s| s.split('\u{1f}').next().map(str::to_string)))
+    }
+    fn install_update(&self) {
+        call_engine_string("", "installUpdate");
     }
 }
 
@@ -776,6 +792,136 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
     env.new_string(if ok { "ok" } else { "" })
         .map(JString::into_raw)
         .unwrap_or(std::ptr::null_mut())
+}
+
+// --- APK self-update (fetch latest.json, verify the APK's minisign signature) --
+
+/// The minisign public key releases are signed with — the SAME key the desktop
+/// app and the legacy Tauri app use (see desktop/src/api.rs). One signature in
+/// `latest.json` serves every platform.
+const UPDATE_PUBKEY: &str = "RWR6dwLE3M1KiXJX7UfdVQtaQVSLUTrqF/K+Nvq9oLw+oJdvjbioh0p9";
+/// The updater manifest, published on the latest GitHub release.
+const UPDATE_MANIFEST_URL: &str =
+    "https://github.com/ayozetr/yoink-app/releases/latest/download/latest.json";
+
+/// Dotted-version "greater than" (a newer than b), mirroring the desktop.
+fn is_newer(a: &str, b: &str) -> bool {
+    let parse = |s: &str| -> Vec<u32> {
+        s.trim_start_matches('v')
+            .split('.')
+            .map(|x| x.trim().parse().unwrap_or(0))
+            .collect()
+    };
+    let (a, b) = (parse(a), parse(b));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+/// Verify `file` against `signature` (base64 of a minisign `.sig`, from
+/// `latest.json`) using the embedded public key. Fail-closed. Mirrors the
+/// desktop's verify_update_signature.
+fn verify_apk_signature(file: &str, signature: &str) -> bool {
+    use base64::Engine;
+    use minisign_verify::{PublicKey, Signature};
+    let Ok(sig_bytes) = base64::engine::general_purpose::STANDARD.decode(signature.trim()) else {
+        return false;
+    };
+    let Ok(sig_text) = String::from_utf8(sig_bytes) else {
+        return false;
+    };
+    let (Ok(pk), Ok(sig)) = (
+        PublicKey::from_base64(UPDATE_PUBKEY),
+        Signature::decode(&sig_text),
+    ) else {
+        return false;
+    };
+    let Ok(data) = std::fs::read(file) else {
+        return false;
+    };
+    pk.verify(&data, &sig, false).is_ok()
+}
+
+/// Fetch `latest.json` and, if it names a newer version than `current` with an
+/// `android-<abi>` asset, return `version␟url␟signature`. Empty otherwise.
+async fn check_update(current: &str, abi: &str) -> String {
+    let client = match reqwest::Client::builder()
+        .user_agent("yoink-android")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return String::new(),
+    };
+    let Ok(resp) = client.get(UPDATE_MANIFEST_URL).send().await else {
+        return String::new();
+    };
+    let Ok(v) = resp.json::<serde_json::Value>().await else {
+        return String::new();
+    };
+    let Some(version) = v.get("version").and_then(|x| x.as_str()) else {
+        return String::new();
+    };
+    if !is_newer(version, current) {
+        return String::new();
+    }
+    let target = format!("android-{abi}");
+    let plat = v.get("platforms").and_then(|p| p.get(&target));
+    let (Some(url), Some(sig)) = (
+        plat.and_then(|p| p.get("url")).and_then(|x| x.as_str()),
+        plat.and_then(|p| p.get("signature")).and_then(|x| x.as_str()),
+    ) else {
+        return String::new();
+    };
+    format!("{}\u{1f}{url}\u{1f}{sig}", version.trim_start_matches('v'))
+}
+
+/// Called from Kotlin at startup (when update-checking is on): fetch the manifest
+/// and, if a newer APK is published for this ABI, stash it for the UI banner and
+/// return `version␟url␟signature` (so Kotlin can keep the url+signature for the
+/// install). Empty when up to date or offline. Blocks on a tokio runtime.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeCheckUpdate<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    current: JString<'l>,
+    abi: JString<'l>,
+) -> jni::sys::jstring {
+    let current: String = env.get_string(&current).map(Into::into).unwrap_or_default();
+    let abi: String = env.get_string(&abi).map(Into::into).unwrap_or_default();
+    let info = block_on(check_update(&current, &abi)).unwrap_or_default();
+    if !info.is_empty() {
+        if let Ok(mut u) = UPDATE_INFO.lock() {
+            *u = Some(info.clone());
+        }
+        if let Some(ctx) = CTX.get() {
+            ctx.request_repaint();
+        }
+    }
+    env.new_string(info)
+        .map(JString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Called from Kotlin before installing a downloaded update APK: verify its
+/// minisign signature against the embedded key. Returns true only on a valid
+/// signature (fail-closed).
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeVerifyApk<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    path: JString<'l>,
+    signature: JString<'l>,
+) -> jboolean {
+    let path: String = env.get_string(&path).map(Into::into).unwrap_or_default();
+    let signature: String = env.get_string(&signature).map(Into::into).unwrap_or_default();
+    (!path.is_empty() && !signature.is_empty() && verify_apk_signature(&path, &signature))
+        as jboolean
 }
 
 /// Android `eframe::App` wrapper around the shared UI + the JNI engine.

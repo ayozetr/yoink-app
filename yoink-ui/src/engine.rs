@@ -128,4 +128,17 @@ pub trait DownloadEngine {
 
     /// Persist a new download folder chosen in the in-app browser. Default: no-op.
     fn set_download_dir(&self, _path: &str) {}
+
+    /// Ask the platform to check for a newer release (Android: fetch latest.json).
+    /// Default: no-op (the desktop has its own updater).
+    fn check_update(&self) {}
+
+    /// A newer release the check found, as `version` (for the update banner), read
+    /// once. Default: none.
+    fn take_update(&self) -> Option<String> {
+        None
+    }
+
+    /// Download, verify (minisign) and install the pending update. Default: no-op.
+    fn install_update(&self) {}
 }

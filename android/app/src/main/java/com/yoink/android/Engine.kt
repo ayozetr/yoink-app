@@ -2,9 +2,13 @@
 // Copyright (C) 2026 Ayoze Torres
 package com.yoink.android
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Environment
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
@@ -66,6 +70,16 @@ object Engine {
     // Settings; "" means the default (Download/Yoink).
     @JvmStatic
     external fun nativeDownloadDir(path: String)
+
+    // Fetches latest.json in Rust and, if a newer APK is published for this ABI,
+    // returns "version\u001Furl\u001Fsignature" (and stashes it for the UI banner);
+    // "" when up to date/offline. Blocks (network).
+    @JvmStatic
+    external fun nativeCheckUpdate(currentVersion: String, abi: String): String
+
+    // Verifies a downloaded update APK's minisign signature in Rust (fail-closed).
+    @JvmStatic
+    external fun nativeVerifyApk(path: String, signature: String): Boolean
 
     // Hands the Rust UI the live download queue (U+001E between records, U+001F
     // between title/detail/percent), for the Cola tab.
@@ -302,6 +316,118 @@ object Engine {
                 .edit().putString("prefs", blob).apply()
         } catch (t: Throwable) {
             Log.e("yoink", "savePrefs failed", t)
+        }
+    }
+
+    // --- APK self-update -----------------------------------------------------
+
+    // A pending update's (download url, minisign signature), set by checkUpdate
+    // and consumed by installUpdate.
+    @Volatile
+    private var pendingUpdate: Pair<String, String>? = null
+
+    // Called from Rust at startup (when update-checking is on): fetch latest.json
+    // in Rust and, if a newer APK exists for this device's ABI, stash it. Rust
+    // also sets the UI banner.
+    @JvmStatic
+    fun checkUpdate() {
+        io.execute {
+            try {
+                val ctx = App.appContext
+                @Suppress("DEPRECATION")
+                val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
+                    ?: return@execute
+                val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: return@execute
+                val info = nativeCheckUpdate(version, abi)
+                val f = info.split('\u001f')
+                if (f.size >= 3 && f[1].startsWith("https://")) {
+                    pendingUpdate = f[1] to f[2]
+                    Log.i("yoink", "update available: ${f[0]}")
+                }
+            } catch (t: Throwable) {
+                Log.w("yoink", "checkUpdate failed", t)
+            }
+        }
+    }
+
+    // Called from Rust (the "Update" banner): download the APK, verify its
+    // minisign signature (fail-closed), then launch the system installer.
+    @JvmStatic
+    fun installUpdate() {
+        val update = pendingUpdate ?: return
+        io.execute {
+            try {
+                report(0, "descargando actualización…")
+                val apk = downloadApk(update.first)
+                if (apk == null) {
+                    report(-1, "no se pudo descargar la actualización")
+                    return@execute
+                }
+                if (!nativeVerifyApk(apk.absolutePath, update.second)) {
+                    apk.delete()
+                    report(-1, "firma de la actualización no válida")
+                    Log.w("yoink", "update signature verification failed")
+                    return@execute
+                }
+                installApk(App.appContext, apk)
+                report(100, "confirma la instalación")
+            } catch (t: Throwable) {
+                Log.e("yoink", "installUpdate failed", t)
+                report(-1, "error al actualizar: ${t.message}")
+            }
+        }
+    }
+
+    // Download the update APK to the cache dir (https only, size-capped).
+    private fun downloadApk(url: String): File? {
+        if (!url.startsWith("https://")) return null
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+            }
+            if (conn.responseCode !in 200..299) return null
+            val out = File(App.appContext.cacheDir, "update.apk")
+            var total = 0L
+            conn.inputStream.use { input ->
+                out.outputStream().use { o ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > 300L * 1024 * 1024) return null // sanity cap
+                        o.write(buf, 0, n)
+                    }
+                }
+            }
+            out
+        } catch (e: Exception) {
+            Log.w("yoink", "update download failed", e)
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    // Stream the verified APK into a PackageInstaller session and commit; the
+    // system shows the confirm prompt (routed via InstallReceiver).
+    private fun installApk(context: Context, apk: File) {
+        val pi = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val sessionId = pi.createSession(params)
+        pi.openSession(sessionId).use { session ->
+            session.openWrite("yoink-update", 0, apk.length()).use { out ->
+                apk.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val intent = Intent(context, InstallReceiver::class.java)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            val pending = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+            session.commit(pending.intentSender)
         }
     }
 

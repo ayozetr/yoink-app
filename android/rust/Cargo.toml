@@ -21,6 +21,12 @@ android_logger = "0.14"
 # Drives the async catalogue/lyrics lookups in yoink-tag (reqwest needs a tokio
 # runtime); the JNI autotag call blocks on a small current-thread runtime.
 tokio = { version = "1.43.0", features = ["rt", "net", "time"] }
+# APK self-update: fetch latest.json (reqwest, already in the tree) and verify the
+# APK's minisign signature against the embedded key (same scheme as the desktop).
+reqwest = { version = "0.12.12", default-features = false, features = ["rustls-tls", "json"] }
+serde_json = "1.0.137"
+minisign-verify = "0.3"
+base64 = "0.23.1"
 
 [profile.release]
 strip = true

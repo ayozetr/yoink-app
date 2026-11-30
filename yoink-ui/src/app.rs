@@ -91,6 +91,11 @@ pub struct YoinkApp {
     /// a download folder without launching a system picker — that crashes the
     /// NativeActivity). `None` means the normal screens are shown.
     browse: Option<String>,
+    /// Fire the update check once per launch (when `check_updates` is on).
+    update_checked: bool,
+    /// The newer version an update check found (e.g. "5.2.0"), shown as a banner
+    /// with an "update" action. `None` when up to date.
+    update_version: Option<String>,
     /// Display family for headings, so a theme toggle can re-apply the style.
     /// Desktop passes Gloock; mobile passes its own (Proportional for now).
     heading_family: FontFamily,
@@ -125,6 +130,8 @@ impl Default for YoinkApp {
             last_analyzed: String::new(),
             prefs_snapshot: String::new(),
             browse: None,
+            update_checked: false,
+            update_version: None,
             heading_family: FontFamily::Proportional,
         }
     }
@@ -238,6 +245,16 @@ impl YoinkApp {
             self.prefs_snapshot = prefs;
         }
 
+        // Check for a newer release once per launch (when enabled); the result
+        // shows up as a banner on Inicio.
+        if self.check_updates && !self.update_checked {
+            self.update_checked = true;
+            engine.check_update();
+        }
+        if self.update_version.is_none() {
+            self.update_version = engine.take_update();
+        }
+
         let accent = ui.visuals().hyperlink_color;
         let dim = ui.visuals().weak_text_color();
 
@@ -332,6 +349,33 @@ impl YoinkApp {
     // ---- Inicio -----------------------------------------------------------
 
     fn inicio(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        // Update banner: a newer release is available.
+        if let Some(ver) = self.update_version.clone() {
+            let accent = ui.visuals().hyperlink_color;
+            egui::Frame::group(ui.style())
+                .fill(accent.gamma_multiply(0.14))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} {ver}",
+                                tl(self.lang, "m.update.available")
+                            ))
+                            .strong(),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button(tl(self.lang, "m.update.action")).clicked() {
+                                    engine.install_update();
+                                }
+                            },
+                        );
+                    });
+                });
+            ui.add_space(10.0);
+        }
         let resp = ui.add(
             egui::TextEdit::singleline(&mut self.url)
                 .hint_text(tl(self.lang, "inicio.url_hint"))
