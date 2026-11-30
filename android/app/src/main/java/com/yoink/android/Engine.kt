@@ -66,6 +66,13 @@ object Engine {
     @JvmStatic
     external fun nativeQueue(data: String)
 
+    // Auto-tags a just-downloaded audio file in Rust (shared yoink-tag: catalogue
+    // lookup + cover/tag writing + LRCLIB lyrics). Blocks the calling thread, so
+    // it's invoked from the download worker. Returns the matched "artist - title"
+    // or an empty string when nothing was tagged.
+    @JvmStatic
+    external fun nativeAutotag(path: String, source: String, wantLyrics: Boolean): String
+
     // Called from Rust when a preference changes; persist the opaque blob.
     @JvmStatic
     fun savePrefs(blob: String) {
@@ -184,6 +191,7 @@ object Engine {
         audioBitrate: String,
         embedSubs: Boolean,
         embedChapters: Boolean,
+        embedLyrics: Boolean,
     ) {
         val queued = Queue.start(url)
         io.execute {
@@ -235,6 +243,18 @@ object Engine {
                 // Record it in the history (title = the file that just landed).
                 val newest = dir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
                 val title = newest?.nameWithoutExtension ?: url
+                // Auto-tag audio (catalogue cover + tags, optional lyrics) in Rust,
+                // on this worker thread. Best-effort: a miss or network error just
+                // leaves the file untagged.
+                if (audioOnly && newest != null) {
+                    try {
+                        Queue.update(queued, 100, "⋯")
+                        val matched = nativeAutotag(newest.absolutePath, "auto", embedLyrics)
+                        if (matched.isNotEmpty()) Log.i("yoink", "autotag: $matched")
+                    } catch (t: Throwable) {
+                        Log.w("yoink", "autotag failed", t)
+                    }
+                }
                 Queue.finish(queued, title)
                 History.add(App.appContext, title)
             } catch (e: Exception) {

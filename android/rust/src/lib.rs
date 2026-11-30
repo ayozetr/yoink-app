@@ -103,6 +103,10 @@ impl DownloadEngine for JniEngine {
 
 /// Captured once when the library loads, on the loader's (Java) thread, where
 /// `find_class` sees the app class loader.
+///
+/// # Safety
+/// Called by the JVM at `System.loadLibrary` time with a valid `JavaVM` pointer;
+/// not to be invoked from Rust.
 #[no_mangle]
 pub unsafe extern "system" fn JNI_OnLoad(
     vm: *mut jni::sys::JavaVM,
@@ -421,7 +425,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZ)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZ)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -431,10 +435,113 @@ fn trigger_download(req: &DownloadRequest) {
             JValue::Object(&abr),
             JValue::Bool(req.embed_subs as jboolean),
             JValue::Bool(req.embed_chapters as jboolean),
+            JValue::Bool(req.lyrics as jboolean),
         ],
     );
     if res.is_err() {
         push_progress("[ERR] fallo al invocar Engine.startDownload".into());
+    }
+}
+
+/// Auto-tag a just-downloaded audio file, reusing the shared `yoink-tag` logic
+/// (the same catalogue lookup + cover/tag writing + LRCLIB lyrics the desktop
+/// backend runs). Called from Kotlin's download thread after the file lands, so
+/// it blocks: a small current-thread tokio runtime drives the async lookups to
+/// completion here. Returns a short `artist - title` on a catalogue match (for
+/// the log/queue), or an empty string when nothing was tagged.
+fn run_autotag(path: &str, source: &str, want_lyrics: bool) -> String {
+    use yoink_tag::{
+        embed_lyrics, fetch_cover, fetch_lyrics, guess_from_filename, probe_duration,
+        search_catalogue, write_lrc, write_tags, ApplyFields,
+    };
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(_) => return String::new(),
+    };
+    rt.block_on(async move {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
+        let (artist, title) = guess_from_filename(name);
+        if title.is_empty() {
+            return String::new();
+        }
+        // The filename is "%(title)s", usually "Artist - Title"; if that yields
+        // no hit, some uploads are "Title - Artist", so try the swap too.
+        let mut cands = search_catalogue(source, &artist, &title).await;
+        if cands.is_empty() {
+            cands = search_catalogue(source, &title, &artist).await;
+        }
+        let Some(best) = cands.into_iter().next() else {
+            return String::new();
+        };
+        // Keep the catalogue's clean artist/title/album for the lyrics query and
+        // the status line before the fields move into ApplyFields.
+        let (ct, ca, calbum) = (best.title.clone(), best.artist.clone(), best.album.clone());
+        let cover = match &best.cover_url {
+            Some(u) => fetch_cover(u).await,
+            None => None,
+        };
+        let fields = ApplyFields {
+            path: path.to_string(),
+            title: Some(best.title),
+            artist: Some(best.artist),
+            album: best.album,
+            year: best.year,
+            genre: best.genre,
+            track_number: best.track_number.map(|n| n.max(0) as u32),
+            isrc: None,
+            cover,
+        };
+        if write_tags(&fields).is_err() {
+            return String::new();
+        }
+        if want_lyrics {
+            let dur = probe_duration(path);
+            let r = fetch_lyrics(&ct, &ca, calbum.as_deref(), dur).await;
+            if let Some(plain) = &r.plain {
+                let _ = embed_lyrics(path, plain);
+            }
+            if let Some(synced) = &r.synced {
+                let _ = write_lrc(path, synced);
+            }
+        }
+        if ca.is_empty() {
+            ct
+        } else {
+            format!("{ca} - {ct}")
+        }
+    })
+}
+
+/// Called from Kotlin's download thread after an audio file lands, to tag it
+/// (blocking; see `run_autotag`). Returns the matched `artist - title` or "".
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    path: JString<'l>,
+    source: JString<'l>,
+    want_lyrics: jboolean,
+) -> jni::sys::jstring {
+    let path: String = env.get_string(&path).map(Into::into).unwrap_or_default();
+    let source: String = env.get_string(&source).map(Into::into).unwrap_or_default();
+    if path.is_empty() {
+        return std::ptr::null_mut();
+    }
+    let source = if source.is_empty() {
+        "auto".to_string()
+    } else {
+        source
+    };
+    let status = run_autotag(&path, &source, want_lyrics != 0);
+    match env.new_string(status) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
     }
 }
 

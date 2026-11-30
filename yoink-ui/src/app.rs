@@ -454,6 +454,7 @@ impl YoinkApp {
             audio_bitrate: &self.audio_bitrate,
             embed_subs: self.embed_subs,
             embed_chapters: self.embed_chapters,
+            lyrics: self.fetch_lyrics,
         }
     }
 

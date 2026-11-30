@@ -53,6 +53,10 @@ pub struct DownloadRequest<'a> {
     pub audio_bitrate: &'a str,
     pub embed_subs: bool,
     pub embed_chapters: bool,
+    /// Fetch + embed lyrics (LRCLIB) when auto-tagging an audio download. The
+    /// engine decides whether to act on it (Android does; the desktop tags via
+    /// its backend and ignores this).
+    pub lyrics: bool,
 }
 
 /// A platform's download engine, as the shared UI sees it.
