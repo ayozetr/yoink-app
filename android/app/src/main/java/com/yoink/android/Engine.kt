@@ -36,7 +36,12 @@ object Engine {
     private val meta = Executors.newSingleThreadExecutor()
     // What the last analyses said about each link, for its queue item and the
     // history entry its download leaves.
-    private class LinkInfo(val title: String, val uploader: String, val thumb: String)
+    private class LinkInfo(
+        val title: String,
+        val uploader: String,
+        val thumb: String,
+        val isPlaylist: Boolean = false,
+    )
     private val infoCache = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, LinkInfo>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinkInfo>?) = size > 64
@@ -940,7 +945,7 @@ object Engine {
                 req.addOption("--no-playlist")
                 req.addOption("--flat-playlist")
                 req.addOption("--no-warnings")
-                val j = JSONObject(YoutubeDL.getInstance().execute(req).out ?: "")
+                val j = JSONObject(ytdlpMeta(req))
                 Log.i("yoink", "analyzed in ${System.currentTimeMillis() - started} ms")
                 val playlist = j.optString("_type") == "playlist"
                 val entries = j.optJSONArray("entries")?.length() ?: 0
@@ -965,7 +970,7 @@ object Engine {
                             t.optJSONObject(it)?.optString("url")?.takeIf { u -> u.startsWith("http") }
                         }
                     } ?: ""
-                infoCache[url] = LinkInfo(j.optString("title"), if (playlist) "" else uploader, thumb)
+                infoCache[url] = LinkInfo(j.optString("title"), if (playlist) "" else uploader, thumb, playlist)
                 nativeInfoSafe(
                     true,
                     j.optString("title"),
@@ -1156,19 +1161,7 @@ object Engine {
     private fun enqueueLink(spec: JSONObject) {
         val url = spec.optString("url")
         val audioOnly = spec.optBoolean("audioOnly")
-        val quality = spec.optString("quality")
-        val container = spec.optString("container")
-        val audioFormat = spec.optString("audioFormat")
-        val audioBitrate = spec.optString("audioBitrate")
-        val embedSubs = spec.optBoolean("embedSubs")
-        val embedChapters = spec.optBoolean("embedChapters")
-        val embedLyrics = spec.optBoolean("embedLyrics")
-        val poToken = spec.optBoolean("poToken")
-        val musicFolders = spec.optBoolean("musicFolders")
-        val normalizeLufs = spec.optInt("normalizeLufs")
-        val sponsorBlock = spec.optBoolean("sponsorBlock")
         val title0 = spec.optString("title").ifEmpty { infoCache[url]?.title.orEmpty() }
-        val uploader = spec.optString("uploader").ifEmpty { infoCache[url]?.uploader.orEmpty() }
         val thumb = spec.optString("thumb").ifEmpty { infoCache[url]?.thumb.orEmpty() }
         // The queue item exists from now, waiting behind any download before it.
         val queued = Queue.add(title0.ifEmpty { url }, url, audioOnly, thumb, spec)
@@ -1215,98 +1208,216 @@ object Engine {
                 pendingMusic = null
                 return@execute
             }
-            // Normal yt-dlp download (video or audio).
-            var before: Set<String>? = null // the folder before yt-dlp ran
-            val startedAt = System.currentTimeMillis()
-            try {
-                val dir = downloadDir()
-                val req = YoutubeDLRequest(url)
-                req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
-                PoTokenMinter.extractorArgs(App.appContext, poToken, url)?.let {
-                    req.addOption("--extractor-args", it)
-                }
-                if (audioOnly) {
-                    req.addOption("-x")
-                    req.addOption("--audio-format", audioFormat)
-                    // "320 kbps" -> "320K"
-                    val kbps = audioBitrate.filter { it.isDigit() }
-                    if (kbps.isNotEmpty()) req.addOption("--audio-quality", kbps + "K")
-                } else {
-                    // "1080p" -> 1080; "Mejor" / anything non-numeric -> best.
-                    val h = quality.takeWhile { it.isDigit() }
-                    req.addOption(
-                        "-f",
-                        if (h.isEmpty()) "bv*+ba/b" else "bv*[height<=$h]+ba/b[height<=$h]/b",
-                    )
-                    req.addOption("--merge-output-format", container)
-                    if (embedSubs) {
-                        req.addOption("--write-subs")
-                        req.addOption("--embed-subs")
-                    }
-                    if (embedChapters) req.addOption("--embed-chapters")
-                }
-                // SponsorBlock (needs ffmpeg): drop the non-music parts of an
-                // audio rip, or the sponsor-type segments of a video.
-                if (sponsorBlock) {
-                    req.addOption(
-                        "--sponsorblock-remove",
-                        if (audioOnly) "music_offtopic" else "sponsor,selfpromo,interaction",
-                    )
-                }
-                Log.i(
-                    "yoink",
-                    "yt-dlp: " + if (audioOnly) "audio $audioFormat $audioBitrate"
-                    else "video $quality $container subs=$embedSubs chapters=$embedChapters",
-                )
-                report(0, "iniciando: $url")
-                // Snapshot the folder so we can pick exactly the file that lands
-                // (mtime is unreliable — see producedFile).
-                before = fileNames(dir)
-                YoutubeDL.getInstance().execute(req, queued.id) { progress, _, line ->
-                    Queue.progress(queued, progress, line)
-                    report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
-                }
-                report(100, "completado → ${dir.absolutePath}")
-                // The file that just landed (not a scan by mtime, which can hit a
-                // pre-existing file); null if nothing new (e.g. it already existed).
-                val newest = producedFile(dir, before)
-                val title = newest?.nameWithoutExtension ?: url
-                var finalFile = newest
-                if (newest != null && audioOnly && normalizeLufs != 0) {
-                    Queue.processing(queued, ":normalize")
-                    val ok = normalizeLoudness(newest, audioFormat, audioBitrate, normalizeLufs)
-                    Log.i("yoink", "loudnorm $normalizeLufs LUFS: $ok")
-                }
-                // Auto-tag a plain audio download from the catalogue. Best-effort.
-                if (newest != null && audioOnly) {
-                    try {
-                        Queue.processing(queued, ":tag")
-                        val matched = nativeAutotag(
-                            newest.absolutePath, "auto", embedLyrics, musicFolders, dir.absolutePath,
-                        )
-                        if (matched.isNotEmpty()) {
-                            Log.i("yoink", "autotag: ${matched.substringBefore('\u001f')}")
-                            matched.substringAfter('\u001f', "").takeIf { it.isNotEmpty() }
-                                ?.let { finalFile = File(it) }
-                        }
-                    } catch (t: Throwable) {
-                        Log.w("yoink", "autotag failed", t)
-                    }
-                }
-                Queue.finish(queued, title)
-                Notifications.downloadDone(App.appContext, title)
-                History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
-            } catch (e: Exception) {
-                Log.e("yoink", "download failed", e)
-                if (queued.canceled) {
-                    before?.let { removePartials(downloadDir(), it, startedAt) }
-                } else {
-                    // A real failure (not a user cancel) is worth a notification.
-                    Notifications.downloadFailed(App.appContext, queued.title.ifEmpty { url })
-                }
-                Queue.fail(queued, errorLine(e))
-                report(-1, "error: ${e.message}")
+            // A YouTube/SoundCloud playlist or album page: expand it into one item
+            // per entry (like a streaming album), unless this is already a single
+            // entry being downloaded. Each entry then downloads on its own. Keyed
+            // on the URL shape (not the cached analysis) so it works even if the
+            // analysis failed or never ran (e.g. a share). A /watch?v= link with a
+            // &list= is a single video and is left alone.
+            if (!spec.optBoolean("single") && isPlaylistUrl(url)) {
+                expandPlaylist(url, spec, queued)
+                return@execute
             }
+            downloadLink(spec, queued)
+        }
+    }
+
+    // Download a single video/audio link (not music, not a playlist) with yt-dlp
+    // and, for audio, normalize + auto-tag it. Runs on the io worker — called
+    // from enqueueLink for a lone link, or once per entry from expandPlaylist.
+    private fun downloadLink(spec: JSONObject, queued: Queue.Item) {
+        val url = spec.optString("url")
+        val audioOnly = spec.optBoolean("audioOnly")
+        val quality = spec.optString("quality")
+        val container = spec.optString("container")
+        val audioFormat = spec.optString("audioFormat")
+        val audioBitrate = spec.optString("audioBitrate")
+        val embedSubs = spec.optBoolean("embedSubs")
+        val embedChapters = spec.optBoolean("embedChapters")
+        val embedLyrics = spec.optBoolean("embedLyrics")
+        val poToken = spec.optBoolean("poToken")
+        val musicFolders = spec.optBoolean("musicFolders")
+        val normalizeLufs = spec.optInt("normalizeLufs")
+        val sponsorBlock = spec.optBoolean("sponsorBlock")
+        val uploader = spec.optString("uploader").ifEmpty { infoCache[url]?.uploader.orEmpty() }
+        val thumb = spec.optString("thumb").ifEmpty { infoCache[url]?.thumb.orEmpty() }
+        Queue.running(queued)
+        var before: Set<String>? = null // the folder before yt-dlp ran
+        val startedAt = System.currentTimeMillis()
+        try {
+            val dir = downloadDir()
+            val req = YoutubeDLRequest(url)
+            req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
+            // Resilience: let yt-dlp retry the download and its fragments on a
+            // network blip instead of failing the item.
+            req.addOption("--retries", "10")
+            req.addOption("--fragment-retries", "10")
+            PoTokenMinter.extractorArgs(App.appContext, poToken, url)?.let {
+                req.addOption("--extractor-args", it)
+            }
+            if (audioOnly) {
+                req.addOption("-x")
+                req.addOption("--audio-format", audioFormat)
+                // "320 kbps" -> "320K"
+                val kbps = audioBitrate.filter { it.isDigit() }
+                if (kbps.isNotEmpty()) req.addOption("--audio-quality", kbps + "K")
+            } else {
+                // "1080p" -> 1080; "Mejor" / anything non-numeric -> best.
+                val h = quality.takeWhile { it.isDigit() }
+                req.addOption(
+                    "-f",
+                    if (h.isEmpty()) "bv*+ba/b" else "bv*[height<=$h]+ba/b[height<=$h]/b",
+                )
+                req.addOption("--merge-output-format", container)
+                if (embedSubs) {
+                    req.addOption("--write-subs")
+                    req.addOption("--embed-subs")
+                }
+                if (embedChapters) req.addOption("--embed-chapters")
+            }
+            // SponsorBlock (needs ffmpeg): drop the non-music parts of an audio
+            // rip, or the sponsor-type segments of a video.
+            if (sponsorBlock) {
+                req.addOption(
+                    "--sponsorblock-remove",
+                    if (audioOnly) "music_offtopic" else "sponsor,selfpromo,interaction",
+                )
+            }
+            Log.i(
+                "yoink",
+                "yt-dlp: " + if (audioOnly) "audio $audioFormat $audioBitrate"
+                else "video $quality $container subs=$embedSubs chapters=$embedChapters",
+            )
+            report(0, "iniciando: $url")
+            // Snapshot the folder so we can pick exactly the file that lands.
+            before = fileNames(dir)
+            YoutubeDL.getInstance().execute(req, queued.id) { progress, _, line ->
+                Queue.progress(queued, progress, line)
+                report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
+            }
+            report(100, "completado → ${dir.absolutePath}")
+            val newest = producedFile(dir, before)
+            val title = newest?.nameWithoutExtension ?: url
+            var finalFile = newest
+            if (newest != null && audioOnly && normalizeLufs != 0) {
+                Queue.processing(queued, ":normalize")
+                val ok = normalizeLoudness(newest, audioFormat, audioBitrate, normalizeLufs)
+                Log.i("yoink", "loudnorm $normalizeLufs LUFS: $ok")
+            }
+            // Auto-tag a plain audio download from the catalogue. Best-effort.
+            if (newest != null && audioOnly) {
+                try {
+                    Queue.processing(queued, ":tag")
+                    val matched = nativeAutotag(
+                        newest.absolutePath, "auto", embedLyrics, musicFolders, dir.absolutePath,
+                    )
+                    if (matched.isNotEmpty()) {
+                        Log.i("yoink", "autotag: ${matched.substringBefore('\u001f')}")
+                        matched.substringAfter('\u001f', "").takeIf { it.isNotEmpty() }
+                            ?.let { finalFile = File(it) }
+                    }
+                } catch (t: Throwable) {
+                    Log.w("yoink", "autotag failed", t)
+                }
+            }
+            Queue.finish(queued, title)
+            Notifications.downloadDone(App.appContext, title)
+            History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
+        } catch (e: Exception) {
+            Log.e("yoink", "download failed", e)
+            if (queued.canceled) {
+                before?.let { removePartials(downloadDir(), it, startedAt) }
+            } else {
+                // A real failure (not a user cancel) is worth a notification.
+                Notifications.downloadFailed(App.appContext, queued.title.ifEmpty { url })
+            }
+            Queue.fail(queued, errorLine(e))
+            report(-1, "error: ${e.message}")
+        }
+    }
+
+    // Run a yt-dlp metadata call (analyze, playlist listing), retrying a few
+    // times with a short backoff on a transient failure (YouTube rate-limit,
+    // network blip), so a flaky query doesn't just surface as an error. Returns
+    // the stdout, or rethrows the last failure after all attempts.
+    private fun ytdlpMeta(req: YoutubeDLRequest, tries: Int = 3): String {
+        var last: Throwable? = null
+        for (attempt in 1..tries) {
+            try {
+                return YoutubeDL.getInstance().execute(req).out ?: ""
+            } catch (t: Throwable) {
+                last = t
+                Log.w("yoink", "yt-dlp meta try $attempt/$tries: ${t.message?.take(100)}")
+                if (attempt < tries) {
+                    try {
+                        Thread.sleep(700L * attempt)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+            }
+        }
+        throw last ?: RuntimeException("yt-dlp failed")
+    }
+
+    // A pure playlist / album page (download it all), as opposed to a single
+    // video that merely carries a &list= (download just that video). YouTube's
+    // "/playlist?" page and SoundCloud's "/sets/" are the whole-list URLs.
+    private fun isPlaylistUrl(url: String): Boolean {
+        val u = url.lowercase()
+        return u.contains("/playlist?") || u.contains("/sets/")
+    }
+
+    // Expand a YouTube/SoundCloud playlist or album into one download item per
+    // entry (like a streaming album): fetch the flat entry list, swap the single
+    // playlist item for one per entry (added last-first so the queue reads in
+    // list order), and download them in order. Runs inside enqueueLink's worker.
+    private fun expandPlaylist(url: String, spec: JSONObject, queued: Queue.Item) {
+        Queue.running(queued, ":resolve")
+        val entries = try {
+            val req = YoutubeDLRequest(url)
+            req.addOption("-J")
+            req.addOption("--flat-playlist")
+            req.addOption("--no-warnings")
+            JSONObject(ytdlpMeta(req)).optJSONArray("entries")
+        } catch (t: Throwable) {
+            Log.w("yoink", "playlist expand failed", t)
+            null
+        }
+        if (entries == null || entries.length() == 0) {
+            if (queued.canceled) Queue.fail(queued, "") else {
+                Queue.fail(queued, "no se pudo abrir la lista")
+                report(-1, "no se pudo abrir la lista")
+            }
+            return
+        }
+        if (queued.canceled) {
+            Queue.fail(queued, "")
+            return
+        }
+        Queue.removeItem(queued)
+        // One spec per entry, in list order (only http(s) entries; others skipped).
+        val specs = ArrayList<JSONObject>()
+        for (i in 0 until entries.length()) {
+            val e = entries.optJSONObject(i) ?: continue
+            val eu = e.optString("url").takeIf { it.startsWith("http") } ?: continue
+            specs.add(
+                JSONObject(spec.toString())
+                    .put("url", eu)
+                    .put("single", true)
+                    .put("title", e.optString("title"))
+                    .put("uploader", "")
+                    .put("thumb", ""),
+            )
+        }
+        // Add items last-first so the queue shows list order, then download in order.
+        val items = specs.reversed()
+            .map { es -> es to Queue.add(es.optString("title").ifEmpty { es.optString("url") }, es.optString("url"), spec.optBoolean("audioOnly"), "", es) }
+            .reversed()
+        Log.i("yoink", "playlist: queued ${items.size} item(s)")
+        for ((es, item) in items) {
+            if (item.canceled) continue
+            downloadLink(es, item)
         }
     }
 
@@ -1337,6 +1448,8 @@ object Engine {
             }
             val req = YoutubeDLRequest(src)
             req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
+            req.addOption("--retries", "10")
+            req.addOption("--fragment-retries", "10")
             // The source is a YouTube video, so attach the PO token too.
             PoTokenMinter.youtubeArgs(App.appContext, poToken)?.let {
                 req.addOption("--extractor-args", it)
