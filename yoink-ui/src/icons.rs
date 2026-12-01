@@ -18,7 +18,8 @@ macro_rules! svg {
 }
 
 /// An icon by name ("home", "queue", "history", "settings", "paste", "play",
-/// "share", "redownload", "trash", "music", "video", "search"), `size`
+/// "share", "redownload", "trash", "music", "video", "search", "x", "check",
+/// "folder", "chevron-right", "chevron-up"), `size`
 /// points square, tinted `color`.
 pub fn img(name: &str, size: f32, color: Color32) -> Image<'static> {
     let (uri, bytes) = match name {
@@ -34,6 +35,11 @@ pub fn img(name: &str, size: f32, color: Color32) -> Image<'static> {
         "music" => svg!("music"),
         "video" => svg!("video"),
         "search" => svg!("search"),
+        "x" => svg!("x"),
+        "check" => svg!("circle-check-big"),
+        "folder" => svg!("folder-open"),
+        "chevron-right" => svg!("chevron-right"),
+        "chevron-up" => svg!("chevron-up"),
         _ => svg!("circle-help"),
     };
     Image::from_bytes(uri, bytes)

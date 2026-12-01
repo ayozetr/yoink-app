@@ -34,12 +34,12 @@ object Engine {
     // Metadata lookups run off their own thread so analyzing a link never queues
     // behind an in-flight download.
     private val meta = Executors.newSingleThreadExecutor()
-    // What the last analyses said about each link (channel, thumbnail), for the
+    // What the last analyses said about each link, for its queue item and the
     // history entry its download leaves.
+    private class LinkInfo(val title: String, val uploader: String, val thumb: String)
     private val infoCache = java.util.Collections.synchronizedMap(
-        object : LinkedHashMap<String, Pair<String, String>>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?) =
-                size > 64
+        object : LinkedHashMap<String, LinkInfo>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinkInfo>?) = size > 64
         },
     )
 
@@ -416,6 +416,17 @@ object Engine {
 
     // The folder's current filenames, snapshotted before a download so the file
     // that lands can be identified by diff.
+    // After a canceled download: delete the partial files it left (yt-dlp's
+    // .part / .ytdl / fragment files that weren't there before it started).
+    private fun removePartials(dir: File, before: Set<String>) {
+        for (f in dir.listFiles().orEmpty()) {
+            val n = f.name
+            val partial = n.endsWith(".part") || n.endsWith(".ytdl") || n.contains(".part-Frag") ||
+                n.contains(".temp.")
+            if (f.isFile && partial && n !in before && f.delete()) Log.i("yoink", "removed partial $n")
+        }
+    }
+
     private fun fileNames(dir: File): HashSet<String> =
         dir.listFiles()?.filter { it.isFile }?.mapTo(HashSet()) { it.name } ?: hashSetOf()
 
@@ -495,6 +506,29 @@ object Engine {
     @JvmStatic
     fun setDarkBars(dark: String) = MainActivity.setDarkBars(dark == "1")
 
+    // A failed download's message for its queue card: yt-dlp's own "ERROR:" line
+    // when there is one (its exceptions carry the whole log), else the message.
+    private fun errorLine(e: Exception): String {
+        val msg = e.message.orEmpty()
+        val line = msg.lineSequence().lastOrNull { it.contains("ERROR:") } ?: msg.lineSequence().firstOrNull()
+        return line.orEmpty().substringAfter("ERROR:").trim().take(300)
+    }
+
+    // --- Cola ---------------------------------------------------------------------
+
+    // Called from Rust (the queue card's actions), each with the item's id.
+    @JvmStatic
+    fun queueCancel(id: String) = Queue.cancel(id)
+
+    @JvmStatic
+    fun queueRetry(id: String) = Queue.retry(id)
+
+    @JvmStatic
+    fun queueRemove(id: String) = Queue.remove(id)
+
+    @JvmStatic
+    fun queueClearFinished(@Suppress("UNUSED_PARAMETER") ignored: String) = Queue.clearFinished()
+
     // --- Historial ------------------------------------------------------------
 
     // Called from Rust (the history card's actions), each with the entry's id.
@@ -510,10 +544,15 @@ object Engine {
     @JvmStatic
     fun historyClear(@Suppress("UNUSED_PARAMETER") ignored: String) = History.clear(App.appContext)
 
-    // Called from Rust when a history card without its thumbnail scrolls into view.
+    // Called from Rust when a card without its thumbnail scrolls into view: "h:"
+    // plus a history entry's id, or "q:" plus a queue item's.
     @JvmStatic
     fun historyThumb(id: String) {
-        val thumb = History.find(id)?.thumb ?: return
+        val thumb = when {
+            id.startsWith("h:") -> History.find(id.removePrefix("h:"))?.thumb
+            id.startsWith("q:") -> Queue.find(id.removePrefix("q:"))?.thumb
+            else -> null
+        } ?: return
         thumbExec.execute {
             val (w, h, rgba) = fetchRgba(thumb, 240) ?: return@execute
             try {
@@ -824,7 +863,7 @@ object Engine {
                             t.optJSONObject(it)?.optString("url")?.takeIf { u -> u.startsWith("http") }
                         }
                     } ?: ""
-                infoCache[url] = (if (playlist) "" else uploader) to thumb
+                infoCache[url] = LinkInfo(j.optString("title"), if (playlist) "" else uploader, thumb)
                 nativeInfoSafe(
                     true,
                     j.optString("title"),
@@ -953,17 +992,28 @@ object Engine {
         musicFolders: Boolean,
         normalizeLufs: Int, // 0: leave the loudness as it is
     ) {
+        // The queue item exists from now, waiting behind any download before it;
+        // retrying it asks for the same download again.
+        val info = infoCache[url]
+        val queued = Queue.add(info?.title?.ifEmpty { null } ?: url, url, audioOnly, info?.thumb ?: "") {
+            startDownload(
+                url, audioOnly, quality, container, audioFormat, audioBitrate, embedSubs,
+                embedChapters, embedLyrics, poToken, musicFolders, normalizeLufs,
+            )
+        }
         io.execute {
+            if (queued.canceled) return@execute
             // Only real http(s) links: the URL becomes yt-dlp's first argv entry,
             // so a value starting with "-" (e.g. "--exec=…", "-o …") would be
             // parsed as a yt-dlp option — arbitrary file writes or command exec.
             if (!isHttpUrl(url)) {
-                Queue.fail(Queue.start(url), "enlace no válido (debe empezar por http:// o https://)")
+                Queue.fail(queued, "enlace no válido (debe empezar por http:// o https://)")
                 report(-1, "enlace no válido")
                 return@execute
             }
+            Queue.running(queued)
             if (!waitUntilReady()) {
-                Queue.fail(Queue.start(url), "el motor aún no está listo")
+                Queue.fail(queued, "el motor aún no está listo")
                 report(-1, "el motor aún no está listo, prueba en unos segundos")
                 return@execute
             }
@@ -971,23 +1021,45 @@ object Engine {
             // each from its best-matching YouTube source, tagged with the track's
             // own metadata. Music is always audio, whatever the Vídeo/Audio toggle.
             if (nativeDetectMusic(url).isNotEmpty()) {
+                Queue.running(queued, ":resolve")
                 val m = resolveMusic(url)
                 if (m == null || m.tracks.isEmpty()) {
-                    Queue.fail(Queue.start(url), "no se pudo resolver el enlace de música")
+                    Queue.fail(queued, "no se pudo resolver el enlace de música")
                     report(-1, "no se pudo resolver el enlace de música")
                     return@execute
                 }
-                for (t in m.tracks) {
+                if (queued.canceled) {
+                    Queue.fail(queued, "")
+                    return@execute
+                }
+                // The link's item gives way to one per track, all queued at once
+                // so the whole album shows; each can be canceled or retried.
+                Queue.removeItem(queued)
+                // A track's item; retrying it queues the track again on its own.
+                fun enqueueTrack(t: TrackMeta): Queue.Item =
+                    Queue.add("${t.artists} - ${t.title}", url, true, t.coverUrl) {
+                        val again = enqueueTrack(t)
+                        io.execute {
+                            downloadMusicTrack(
+                                t, audioFormat, audioBitrate, embedLyrics, poToken, musicFolders,
+                                normalizeLufs, url, again,
+                            )
+                        }
+                    }
+                // Added last-first, so the queue (newest on top) reads in album order.
+                val items = m.tracks.reversed().map { t -> t to enqueueTrack(t) }.reversed()
+                for ((t, item) in items) {
+                    if (item.canceled) continue
                     downloadMusicTrack(
                         t, audioFormat, audioBitrate, embedLyrics, poToken, musicFolders,
-                        normalizeLufs, url, Queue.start("${t.artists} - ${t.title}"),
+                        normalizeLufs, url, item,
                     )
                 }
                 pendingMusic = null
                 return@execute
             }
             // Normal yt-dlp download (video or audio).
-            val queued = Queue.start(url)
+            var before: Set<String>? = null // the folder before yt-dlp ran
             try {
                 val dir = downloadDir()
                 val req = YoutubeDLRequest(url)
@@ -1023,11 +1095,10 @@ object Engine {
                 report(0, "iniciando: $url")
                 // Snapshot the folder so we can pick exactly the file that lands
                 // (mtime is unreliable — see producedFile).
-                val before = fileNames(dir)
-                YoutubeDL.getInstance().execute(req) { progress, _, line ->
-                    val pct = progress.toInt()
-                    Queue.update(queued, pct, if (line.isNullOrBlank()) "" else line)
-                    report(pct, if (line.isNullOrBlank()) "descargando…" else line)
+                before = fileNames(dir)
+                YoutubeDL.getInstance().execute(req, queued.id) { progress, _, line ->
+                    Queue.progress(queued, progress, line)
+                    report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
                 }
                 report(100, "completado → ${dir.absolutePath}")
                 // The file that just landed (not a scan by mtime, which can hit a
@@ -1036,14 +1107,14 @@ object Engine {
                 val title = newest?.nameWithoutExtension ?: url
                 var finalFile = newest
                 if (newest != null && audioOnly && normalizeLufs != 0) {
-                    Queue.update(queued, 100, "normalizando…")
+                    Queue.processing(queued, ":normalize")
                     val ok = normalizeLoudness(newest, audioFormat, audioBitrate, normalizeLufs)
                     Log.i("yoink", "loudnorm $normalizeLufs LUFS: $ok")
                 }
                 // Auto-tag a plain audio download from the catalogue. Best-effort.
                 if (newest != null && audioOnly) {
                     try {
-                        Queue.update(queued, 100, "⋯")
+                        Queue.processing(queued, ":tag")
                         val matched = nativeAutotag(
                             newest.absolutePath, "auto", embedLyrics, musicFolders, dir.absolutePath,
                         )
@@ -1057,11 +1128,11 @@ object Engine {
                     }
                 }
                 Queue.finish(queued, title)
-                val (uploader, thumb) = infoCache[url] ?: ("" to "")
-                History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
+                History.add(App.appContext, title, finalFile, url, audioOnly, info?.uploader ?: "", info?.thumb ?: "")
             } catch (e: Exception) {
                 Log.e("yoink", "download failed", e)
-                Queue.fail(queued, "error: ${e.message}")
+                if (queued.canceled) before?.let { removePartials(downloadDir(), it) }
+                Queue.fail(queued, errorLine(e))
                 report(-1, "error: ${e.message}")
             }
         }
@@ -1070,6 +1141,7 @@ object Engine {
     // Download one resolved music track from its best YouTube source, then tag it
     // with the track's own metadata (+ cover, + lyrics). Runs on the io worker,
     // with its own queue item. Best-effort: a no-match or error fails the item.
+    // A retry calls it again with a fresh item (Queue.retry).
     private fun downloadMusicTrack(
         track: TrackMeta,
         audioFormat: String,
@@ -1081,9 +1153,11 @@ object Engine {
         sourceUrl: String, // the music link the user gave (download again)
         queued: Queue.Item,
     ) {
+        if (queued.canceled) return
+        var before: Set<String>? = null // the folder before yt-dlp ran
         try {
             val dir = downloadDir()
-            Queue.update(queued, 0, "buscando fuente…")
+            Queue.running(queued, ":source")
             report(0, "buscando fuente para: ${track.artists} - ${track.title}")
             val src = findYoutubeSource(track, poToken)
             if (src.isEmpty()) {
@@ -1103,21 +1177,25 @@ object Engine {
             if (kbps.isNotEmpty()) req.addOption("--audio-quality", kbps + "K")
             Log.i("yoink", "yt-dlp: audio $audioFormat $audioBitrate (music ${track.artists} - ${track.title})")
             report(0, "iniciando: ${track.artists} - ${track.title}")
-            val before = fileNames(dir)
-            YoutubeDL.getInstance().execute(req) { progress, _, line ->
-                val pct = progress.toInt()
-                Queue.update(queued, pct, if (line.isNullOrBlank()) "" else line)
-                report(pct, if (line.isNullOrBlank()) "descargando…" else line)
+            before = fileNames(dir)
+            if (queued.canceled) {
+                Queue.fail(queued, "")
+                return
+            }
+            Queue.running(queued)
+            YoutubeDL.getInstance().execute(req, queued.id) { progress, _, line ->
+                Queue.progress(queued, progress, line)
+                report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
             }
             val newest = producedFile(dir, before)
             var finalFile = newest
             if (newest != null && normalizeLufs != 0) {
-                Queue.update(queued, 100, "normalizando…")
+                Queue.processing(queued, ":normalize")
                 val ok = normalizeLoudness(newest, audioFormat, audioBitrate, normalizeLufs)
                 Log.i("yoink", "loudnorm $normalizeLufs LUFS: $ok")
             }
             if (newest != null) {
-                Queue.update(queued, 100, "⋯")
+                Queue.processing(queued, ":tag")
                 try {
                     val tagged = nativeTagWith(
                         newest.absolutePath, track.title, track.artists, track.album,
@@ -1135,7 +1213,8 @@ object Engine {
             History.add(App.appContext, title, finalFile, sourceUrl, true, track.artists, track.coverUrl)
         } catch (e: Exception) {
             Log.e("yoink", "music download failed", e)
-            Queue.fail(queued, "error: ${e.message}")
+            if (queued.canceled) before?.let { removePartials(downloadDir(), it) }
+            Queue.fail(queued, errorLine(e))
             report(-1, "error: ${e.message}")
         }
     }

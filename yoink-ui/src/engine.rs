@@ -34,14 +34,50 @@ pub struct HistoryEntry {
     pub has_thumb: bool,
 }
 
+/// Where a download in the queue is.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum QueueState {
+    /// Waiting behind another download.
+    #[default]
+    Queued,
+    /// Downloading (or resolving / finding its source first).
+    Running,
+    /// Downloaded; merging, converting, normalizing or tagging.
+    Processing,
+    Done,
+    Failed,
+    Canceled,
+}
+
+impl QueueState {
+    /// Finished one way or another (done, failed or canceled).
+    pub fn finished(self) -> bool {
+        matches!(self, QueueState::Done | QueueState::Failed | QueueState::Canceled)
+    }
+}
+
 /// One entry in the download queue, shown as a card in the Cola tab.
 #[derive(Clone, Default)]
 pub struct QueueItem {
+    /// Stable key for the queue actions and the thumbnail.
+    pub id: String,
     pub title: String,
-    /// The latest status line (current line, "completado", an error…).
-    pub detail: String,
-    /// Progress 0–100, or negative for an error / indeterminate state.
+    pub audio: bool,
+    /// A thumbnail can be asked for (`request_thumb` with "q:" + id).
+    pub has_thumb: bool,
+    pub state: QueueState,
+    /// Download progress 0–100.
     pub percent: i32,
+    /// yt-dlp's figures while downloading ("3.21MiB", "1.20MiB/s", "00:02"),
+    /// empty when unknown.
+    pub size: String,
+    pub speed: String,
+    pub eta: String,
+    /// A step's code while running / processing (":resolve", ":source",
+    /// ":normalize", ":tag") or a failure's message.
+    pub detail: String,
+    /// It can be started again (failed / canceled).
+    pub can_retry: bool,
 }
 
 /// One live-search result (YouTube / SoundCloud), shown in the dropdown under
@@ -221,12 +257,21 @@ pub trait DownloadEngine {
     fn history_remove(&self, _id: &str) {}
     /// Empty the history (the files stay where they are).
     fn history_clear(&self) {}
-    /// Load a history entry's thumbnail; it arrives through
-    /// [`DownloadEngine::take_history_thumbs`].
-    fn request_history_thumb(&self, _id: &str) {}
-    /// History thumbnails that arrived since the last call, as
-    /// `(entry id, width, height, rgba)`.
-    fn take_history_thumbs(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
+    /// Load a card's thumbnail: `key` is "h:" plus a history entry's id or "q:"
+    /// plus a queue item's. It arrives through [`DownloadEngine::take_thumbs`].
+    fn request_thumb(&self, _key: &str) {}
+    /// Card thumbnails that arrived since the last call, as
+    /// `(key, width, height, rgba)`.
+    fn take_thumbs(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
         Vec::new()
     }
+
+    /// Stop a queued or running download.
+    fn queue_cancel(&self, _id: &str) {}
+    /// Start a failed or canceled download again.
+    fn queue_retry(&self, _id: &str) {}
+    /// Take a finished download off the queue.
+    fn queue_remove(&self, _id: &str) {}
+    /// Take every finished, failed and canceled download off the queue.
+    fn queue_clear_finished(&self) {}
 }

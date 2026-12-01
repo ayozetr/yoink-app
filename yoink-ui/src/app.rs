@@ -131,10 +131,12 @@ pub struct YoinkApp {
     hist_filter: usize,
     hist_open: Option<String>,
     hist_confirm_clear: bool,
-    hist_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
-    hist_thumbs_asked: std::collections::HashSet<String>,
+    card_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
+    thumbs_asked: std::collections::HashSet<String>,
     /// The theme the engine was last told about (`theme_changed`).
     told_dark: Option<bool>,
+    /// When "Add to queue" was last tapped, for its brief confirmation.
+    added_at: Option<f64>,
     /// The last query handed to the engine, and the time a pending query was last
     /// edited (to debounce typing before firing a search).
     last_searched: String,
@@ -200,9 +202,10 @@ impl Default for YoinkApp {
             hist_filter: 0,
             hist_open: None,
             hist_confirm_clear: false,
-            hist_thumbs: std::collections::HashMap::new(),
-            hist_thumbs_asked: std::collections::HashSet::new(),
+            card_thumbs: std::collections::HashMap::new(),
+            thumbs_asked: std::collections::HashSet::new(),
             told_dark: None,
+            added_at: None,
             last_searched: String::new(),
             search_at: None,
             searching: false,
@@ -645,6 +648,27 @@ impl YoinkApp {
             self.thumbnail = None;
             self.analyzing = false;
             self.last_analyzed.clear();
+            // "Added to the queue" for a few seconds after Add to queue.
+            if let Some(at) = self.added_at {
+                let now = ui.input(|i| i.time);
+                if now - at < 3.0 {
+                    let pal = crate::theme::palette(self.dark);
+                    egui::Frame::new()
+                        .fill(pal.accent.gamma_multiply(0.16))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::symmetric(14, 10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.add(crate::icons::img("check", 18.0, pal.accent));
+                                ui.label(RichText::new(tl(self.lang, "m.cola.added")).color(pal.fg));
+                            });
+                        });
+                    ui.ctx().request_repaint_after(Duration::from_millis(250));
+                } else {
+                    self.added_at = None;
+                }
+            }
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
                 ui.heading(tl(self.lang, "inicio.empty_title"));
@@ -790,10 +814,17 @@ impl YoinkApp {
                 egui::Button::new(tl(self.lang, "inicio.add_queue")),
             )
             .clicked();
+        // Download goes to Cola to watch it; Add to queue stays here with an
+        // empty bar, ready for the next link.
         if download || enqueue {
             let req = self.download_request();
             engine.start_download(&req);
-            self.tab = Tab::Cola;
+            if download {
+                self.tab = Tab::Cola;
+            } else {
+                self.url.clear();
+                self.added_at = Some(ui.input(|i| i.time));
+            }
         }
     }
 
@@ -1080,39 +1111,220 @@ impl YoinkApp {
     // ---- Cola -------------------------------------------------------------
 
     fn cola(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        use crate::engine::QueueState as S;
         let items = engine.queue();
+        let pal = crate::theme::palette(self.dark);
+        self.take_card_thumbs(ui, engine);
         if items.is_empty() {
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
-                let dim = ui.visuals().weak_text_color();
-                ui.label(RichText::new(tl(self.lang, "cola.empty")).color(dim));
+                ui.add(crate::icons::img("queue", 40.0, pal.fg_dim));
+                ui.add_space(12.0);
+                ui.label(RichText::new(tl(self.lang, "cola.empty")).size(16.0).color(pal.fg));
                 ui.add_space(4.0);
-                ui.label(RichText::new(tl(self.lang, "m.cola.empty_sub")).color(dim));
+                ui.label(RichText::new(tl(self.lang, "m.cola.empty_sub")).color(pal.fg_dim));
             });
             return;
         }
-        for item in &items {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(&item.title).strong());
-                ui.add_space(4.0);
-                if item.percent < 0 {
-                    let warn = ui.visuals().warn_fg_color;
-                    ui.label(RichText::new(&item.detail).color(warn).size(12.0));
-                } else {
-                    let frac = (item.percent as f32 / 100.0).clamp(0.0, 1.0);
-                    ui.add(egui::ProgressBar::new(frac).show_percentage());
-                    if !item.detail.is_empty() {
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(&item.detail)
-                                .color(ui.visuals().weak_text_color())
-                                .size(12.0),
-                        );
-                    }
+        // Keep the progress moving while anything runs.
+        if items.iter().any(|i| !i.state.finished()) {
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+        }
+
+        // Summary: running · waiting · done, and clear the finished ones.
+        let running = items.iter().filter(|i| matches!(i.state, S::Running | S::Processing)).count();
+        let waiting = items.iter().filter(|i| i.state == S::Queued).count();
+        let done = items.iter().filter(|i| i.state == S::Done).count();
+        let finished = items.iter().filter(|i| i.state.finished()).count();
+        ui.horizontal(|ui| {
+            let mut parts = Vec::new();
+            if running > 0 {
+                parts.push(format!("{running} {}", tl(self.lang, "cola.running").to_lowercase()));
+            }
+            if waiting > 0 {
+                parts.push(format!("{waiting} {}", tl(self.lang, "cola.queued")));
+            }
+            if done > 0 {
+                parts.push(format!("{done} {}", tl(self.lang, "cola.completed_n")));
+            }
+            for (state, key) in [(S::Failed, "m.cola.failed"), (S::Canceled, "m.cola.canceled")] {
+                let n = items.iter().filter(|i| i.state == state).count();
+                if n > 0 {
+                    parts.push(format!("{n} {}", tl(self.lang, key).to_lowercase()));
                 }
-            });
+            }
+            ui.label(RichText::new(parts.join(" · ")).size(13.0).color(pal.fg_dim));
+            if finished > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(tl(self.lang, "cola.clear_done")).clicked() {
+                        engine.queue_clear_finished();
+                    }
+                });
+            }
+        });
+        ui.add_space(10.0);
+
+        for item in &items {
+            egui::Frame::new()
+                .fill(pal.surface)
+                .stroke(egui::Stroke::new(1.0, pal.line))
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.style_mut().interaction.selectable_labels = false;
+                    ui.horizontal(|ui| {
+                        // Thumbnail, or the kind's icon until it loads.
+                        let size = egui::vec2(80.0, 45.0);
+                        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                        let radius = egui::CornerRadius::same(8);
+                        let key = format!("q:{}", item.id);
+                        if let Some(tex) = self.card_thumbs.get(&key) {
+                            paint_cover(ui, tex, rect, radius);
+                        } else {
+                            ui.painter().rect_filled(rect, radius, pal.surface_hi);
+                            let icon = if item.audio { "music" } else { "video" };
+                            crate::icons::img(icon, 20.0, pal.fg_dim).paint_at(
+                                ui,
+                                egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0)),
+                            );
+                            if item.has_thumb && ui.is_rect_visible(rect) && self.thumbs_asked.insert(key.clone()) {
+                                engine.request_thumb(&key);
+                            }
+                        }
+                        ui.add_space(4.0);
+                        // The card's one action, on the right: cancel while it's
+                        // going, retry / remove once it's over.
+                        let action_w = 34.0;
+                        let text_w = (ui.available_width() - action_w - 8.0).max(60.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(text_w);
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            let mut job = egui::text::LayoutJob::simple(
+                                item.title.clone(),
+                                egui::FontId::proportional(14.5),
+                                pal.fg,
+                                text_w,
+                            );
+                            job.wrap.max_rows = 2;
+                            ui.label(job);
+                            let (status, color) = self.queue_status(item, &pal);
+                            ui.add(egui::Label::new(RichText::new(status).size(12.5).color(color)).truncate());
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let icon_btn = |ui: &mut egui::Ui, icon: &str, color: Color32| {
+                                ui.add(
+                                    egui::Button::image(crate::icons::img(icon, 18.0, color))
+                                        .frame(false)
+                                        .min_size(egui::vec2(action_w, action_w)),
+                                )
+                                .clicked()
+                            };
+                            match item.state {
+                                S::Queued | S::Running | S::Processing => {
+                                    if icon_btn(ui, "x", pal.fg_dim) {
+                                        engine.queue_cancel(&item.id);
+                                    }
+                                }
+                                S::Failed | S::Canceled if item.can_retry => {
+                                    if icon_btn(ui, "redownload", pal.accent) {
+                                        engine.queue_retry(&item.id);
+                                    }
+                                }
+                                _ => {
+                                    if icon_btn(ui, "x", pal.fg_dim) {
+                                        engine.queue_remove(&item.id);
+                                    }
+                                }
+                            }
+                        });
+                    });
+                    // A slim progress bar under a running / processing download.
+                    if matches!(item.state, S::Running | S::Processing) {
+                        ui.add_space(8.0);
+                        let (bar, _) =
+                            ui.allocate_exact_size(egui::vec2(ui.available_width(), 5.0), Sense::hover());
+                        let p = ui.painter();
+                        p.rect_filled(bar, egui::CornerRadius::same(3), pal.surface_hi);
+                        let indeterminate = item.state == S::Processing
+                            || (item.percent <= 0 && item.size.is_empty());
+                        if indeterminate {
+                            // A short segment sweeping across.
+                            let t = ui.input(|i| i.time) as f32;
+                            let w = bar.width() * 0.3;
+                            let x = bar.min.x + (t * 0.6).fract() * (bar.width() + w) - w;
+                            let seg = egui::Rect::from_min_max(
+                                egui::pos2(x.max(bar.min.x), bar.min.y),
+                                egui::pos2((x + w).min(bar.max.x), bar.max.y),
+                            );
+                            p.rect_filled(seg, egui::CornerRadius::same(3), pal.accent);
+                        } else {
+                            let frac = (item.percent as f32 / 100.0).clamp(0.0, 1.0);
+                            let fill = egui::Rect::from_min_size(
+                                bar.min,
+                                egui::vec2(bar.width() * frac, bar.height()),
+                            );
+                            p.rect_filled(fill, egui::CornerRadius::same(3), pal.accent);
+                        }
+                    }
+                });
             ui.add_space(8.0);
+        }
+    }
+
+    /// A queue item's status line and its colour.
+    fn queue_status(&self, item: &crate::engine::QueueItem, pal: &crate::theme::Palette) -> (String, Color32) {
+        use crate::engine::QueueState as S;
+        let step = |code: &str| -> Option<&str> {
+            Some(match code {
+                ":resolve" => tl(self.lang, "cola.resolving"),
+                ":source" => tl(self.lang, "m.cola.source"),
+                ":normalize" => tl(self.lang, "m.cola.normalizing"),
+                ":tag" => tl(self.lang, "m.cola.tagging"),
+                _ => return None,
+            })
+        };
+        match item.state {
+            S::Queued => (tl(self.lang, "cola.pending").to_string(), pal.fg_dim),
+            S::Running => {
+                if let Some(s) = step(&item.detail) {
+                    return (s.to_string(), pal.fg_dim);
+                }
+                if item.size.is_empty() {
+                    return (tl(self.lang, "progress.preparing").to_string(), pal.fg_dim);
+                }
+                let mut parts = vec![format!("{}%", item.percent), item.size.clone()];
+                if !item.speed.is_empty() {
+                    parts.push(item.speed.clone());
+                }
+                if !item.eta.is_empty() {
+                    parts.push(item.eta.trim_start_matches("00:").to_string());
+                }
+                (parts.join(" · "), pal.fg_dim)
+            }
+            S::Processing => (
+                step(&item.detail).unwrap_or(tl(self.lang, "progress.processing")).to_string(),
+                pal.fg_dim,
+            ),
+            S::Done => (tl(self.lang, "inicio.downloaded").to_string(), pal.ok),
+            S::Failed => (
+                if item.detail.is_empty() {
+                    tl(self.lang, "m.cola.failed").to_string()
+                } else {
+                    item.detail.clone()
+                },
+                pal.err,
+            ),
+            S::Canceled => (tl(self.lang, "m.cola.canceled").to_string(), pal.fg_dim),
+        }
+    }
+
+    /// Upload the card thumbnails (history and queue) that arrived.
+    fn take_card_thumbs(&mut self, ui: &egui::Ui, engine: &dyn DownloadEngine) {
+        for (key, w, h, rgba) in engine.take_thumbs() {
+            let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+            let tex = ui.ctx().load_texture(format!("yoink-card-{key}"), image, egui::TextureOptions::LINEAR);
+            self.card_thumbs.insert(key, tex);
         }
     }
 
@@ -1121,11 +1333,7 @@ impl YoinkApp {
     fn historial(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         let entries = engine.history();
         let pal = crate::theme::palette(self.dark);
-        for (id, w, h, rgba) in engine.take_history_thumbs() {
-            let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-            let tex = ui.ctx().load_texture(format!("yoink-hist-{id}"), image, egui::TextureOptions::LINEAR);
-            self.hist_thumbs.insert(id, tex);
-        }
+        self.take_card_thumbs(ui, engine);
         if entries.is_empty() {
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
@@ -1246,7 +1454,8 @@ impl YoinkApp {
                         let size = egui::vec2(96.0, 54.0);
                         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                         let radius = egui::CornerRadius::same(8);
-                        if let Some(tex) = self.hist_thumbs.get(&e.id) {
+                        let key = format!("h:{}", e.id);
+                        if let Some(tex) = self.card_thumbs.get(&key) {
                             paint_cover(ui, tex, rect, radius);
                         } else {
                             ui.painter().rect_filled(rect, radius, pal.surface_hi);
@@ -1264,9 +1473,9 @@ impl YoinkApp {
                             );
                             if e.has_thumb
                                 && ui.is_rect_visible(rect)
-                                && self.hist_thumbs_asked.insert(e.id.clone())
+                                && self.thumbs_asked.insert(key.clone())
                             {
-                                engine.request_history_thumb(&e.id);
+                                engine.request_thumb(&key);
                             }
                         }
                         ui.add_space(4.0);

@@ -13,7 +13,8 @@ use jni::sys::{jboolean, jint, jlong, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
 use yoink_ui::{
-    theme, DownloadEngine, DownloadRequest, HistoryEntry, QueueItem, VideoInfo, YoinkApp,
+    theme, DownloadEngine, DownloadRequest, HistoryEntry, QueueItem, QueueState, VideoInfo,
+    YoinkApp,
 };
 
 /// Cached JVM and a global ref to the Kotlin `Engine` class, captured in
@@ -66,7 +67,7 @@ static SEARCH_RESULTS: Mutex<Option<String>> = Mutex::new(None);
 /// rgba), drained by the UI each frame.
 type SearchThumb = (String, u32, u32, Vec<u8>);
 static SEARCH_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
-/// History thumbnails pushed from Kotlin as (entry id, width, height, rgba).
+/// Card thumbnails pushed from Kotlin as (key, width, height, rgba).
 static HIST_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
 /// The system's dark mode pushed from Kotlin: 0 unknown, 1 light, 2 dark.
 static SYSTEM_DARK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -163,11 +164,23 @@ impl DownloadEngine for JniEngine {
     fn history_clear(&self) {
         call_engine_string("", "historyClear");
     }
-    fn request_history_thumb(&self, id: &str) {
-        call_engine_string(id, "historyThumb");
+    fn request_thumb(&self, key: &str) {
+        call_engine_string(key, "historyThumb");
     }
-    fn take_history_thumbs(&self) -> Vec<SearchThumb> {
+    fn take_thumbs(&self) -> Vec<SearchThumb> {
         HIST_THUMBS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+    }
+    fn queue_cancel(&self, id: &str) {
+        call_engine_string(id, "queueCancel");
+    }
+    fn queue_retry(&self, id: &str) {
+        call_engine_string(id, "queueRetry");
+    }
+    fn queue_remove(&self, id: &str) {
+        call_engine_string(id, "queueRemove");
+    }
+    fn queue_clear_finished(&self) {
+        call_engine_string("", "queueClearFinished");
     }
     fn paste_clipboard(&self) {
         // Kotlin reads the clipboard on the main thread and hands the text back
@@ -413,8 +426,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
     }
 }
 
-/// Called from Kotlin with one history entry's thumbnail: its id and
-/// `width`×`height` RGBA8 pixels. Queued for the UI.
+/// Called from Kotlin with one card's thumbnail: its key ("h:" + a history
+/// entry's id, "q:" + a queue item's) and `width`×`height` RGBA8 pixels.
 #[no_mangle]
 pub extern "system" fn Java_com_yoink_android_Engine_nativeHistoryThumb<'l>(
     mut env: JNIEnv<'l>,
@@ -457,8 +470,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSystemDark(
     }
 }
 
-/// Called from Kotlin whenever the queue changes, newest first: records
-/// separated by U+001E, each one `title U+001F detail U+001F percent`.
+/// Called from Kotlin whenever the queue changes, newest first, as a JSON array
+/// of {id, title, audio, thumb, state, percent, size, speed, eta, detail, retry}.
 #[no_mangle]
 pub extern "system" fn Java_com_yoink_android_Engine_nativeQueue<'l>(
     mut env: JNIEnv<'l>,
@@ -469,20 +482,35 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeQueue<'l>(
         Ok(s) => s.into(),
         Err(_) => return,
     };
-    let items: Vec<QueueItem> = text
-        .split('\u{1e}')
-        .filter(|r| !r.is_empty())
-        .map(|rec| {
-            let mut f = rec.split('\u{1f}');
-            let title = f.next().unwrap_or("").to_string();
-            let detail = f.next().unwrap_or("").to_string();
-            let percent = f.next().unwrap_or("0").parse().unwrap_or(0);
-            QueueItem {
-                title,
-                detail,
-                percent,
-            }
+    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(&text)
+    else {
+        return;
+    };
+    let str_of = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let flag = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
+    let items: Vec<QueueItem> = list
+        .iter()
+        .map(|v| QueueItem {
+            id: str_of(v, "id"),
+            title: str_of(v, "title"),
+            audio: flag(v, "audio"),
+            has_thumb: flag(v, "thumb"),
+            state: match v.get("state").and_then(|x| x.as_str()).unwrap_or("") {
+                "running" => QueueState::Running,
+                "processing" => QueueState::Processing,
+                "done" => QueueState::Done,
+                "failed" => QueueState::Failed,
+                "canceled" => QueueState::Canceled,
+                _ => QueueState::Queued,
+            },
+            percent: v.get("percent").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+            size: str_of(v, "size"),
+            speed: str_of(v, "speed"),
+            eta: str_of(v, "eta"),
+            detail: str_of(v, "detail"),
+            can_retry: flag(v, "retry"),
         })
+        .filter(|i| !i.id.is_empty())
         .collect();
     if let Ok(mut q) = QUEUE.lock() {
         *q = items;
