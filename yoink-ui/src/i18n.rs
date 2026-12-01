@@ -1498,6 +1498,8 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("about.donate", En) => "If you'd like, you can make a donation",
         ("about.support", Es) => "Apoyar el proyecto",
         ("about.support", En) => "Support the project",
+        ("about.more_desktop", Es) => "Para más funciones, descarga la versión de escritorio.",
+        ("about.more_desktop", En) => "For more features, download the desktop version.",
         ("about.licenses", Es) => "Licencias de código abierto",
         ("about.licenses", En) => "Open-source licenses",
         ("about.terms", Es) => "Términos y Condiciones de Uso",

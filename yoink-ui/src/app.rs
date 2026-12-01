@@ -1625,6 +1625,7 @@ impl YoinkApp {
                 let shown = if self.lang_system { system.clone() } else { self.lang.label().to_string() };
                 egui::ComboBox::from_id_salt("lang")
                     .width(150.0)
+                    .popup_style(egui::style::StyleModifier::new(hide_combo_scrollbar))
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
                         if ui
@@ -1665,6 +1666,7 @@ impl YoinkApp {
                 row(ui, tl(self.lang, "set.loudness"), |ui| {
                     egui::ComboBox::from_id_salt("lufs")
                         .width(150.0)
+                        .popup_style(egui::style::StyleModifier::new(hide_combo_scrollbar))
                         .selected_text(format!("{} LUFS", self.normalize_lufs))
                         .show_ui(ui, |ui| {
                             for (lufs, what) in LOUDNESS_TARGETS {
@@ -1782,6 +1784,17 @@ impl YoinkApp {
             self.legal = Some(("about.licenses", LICENSES_MD));
             self.scroll_to_top = true;
         }
+        // A small, centered nudge to the fuller desktop app, below the card.
+        ui.add_space(10.0);
+        ui.vertical_centered(|ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tl(self.lang, "about.more_desktop")).size(12.0).color(pal.fg_dim),
+                )
+                .halign(egui::Align::Center)
+                .wrap(),
+            );
+        });
         ui.add_space(12.0);
     }
 
@@ -2065,6 +2078,24 @@ fn render_legal_md(ui: &mut egui::Ui, pal: &crate::theme::Palette, body: &str) {
         }
     }
     flush(ui, &mut para);
+}
+
+/// Hide a ComboBox popup's scroll bar: on a touch screen it's dead weight (you
+/// flick to scroll), so make it take no width and draw nothing while the list
+/// stays scrollable. Passed as a ComboBox `popup_style`.
+fn hide_combo_scrollbar(style: &mut egui::Style) {
+    let s = &mut style.spacing.scroll;
+    s.floating = true;
+    s.bar_width = 0.0;
+    s.bar_inner_margin = 0.0;
+    s.bar_outer_margin = 0.0;
+    s.floating_allocated_width = 0.0;
+    s.dormant_handle_opacity = 0.0;
+    s.active_handle_opacity = 0.0;
+    s.interact_handle_opacity = 0.0;
+    s.dormant_background_opacity = 0.0;
+    s.active_background_opacity = 0.0;
+    s.interact_background_opacity = 0.0;
 }
 
 /// An uppercase section header for the settings list.
