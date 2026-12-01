@@ -116,8 +116,17 @@ object Notifications {
         return PendingIntent.getActivity(ctx, req, launch, flags)
     }
 
-    private fun post(ctx: Context, title: String, text: String, showUpdate: Boolean) {
-        if (!enabled(ctx)) return
+    // `respectToggle` is true for the download/update notifications the user can
+    // switch off; the seasonal greetings pass false so the little detail reaches
+    // everyone regardless of the toggle (the OS permission still applies).
+    private fun post(
+        ctx: Context,
+        title: String,
+        text: String,
+        showUpdate: Boolean,
+        respectToggle: Boolean = true,
+    ) {
+        if (respectToggle && !enabled(ctx)) return
         ensureChannel(ctx)
         val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -164,7 +173,7 @@ object Notifications {
         }
         val prefs = ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
         if (prefs.getInt("newyear_shown", 0) == year) return
-        post(ctx, sNewYearTitle, sNewYearBody.replace("{year}", year.toString()), false)
+        post(ctx, sNewYearTitle, sNewYearBody.replace("{year}", year.toString()), false, respectToggle = false)
         prefs.edit().putInt("newyear_shown", year).apply()
     }
 
@@ -179,7 +188,7 @@ object Notifications {
         val year = Calendar.getInstance().get(Calendar.YEAR)
         val prefs = ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
         if (prefs.getInt("lunar_shown", 0) == year) return
-        post(ctx, sLunarTitle, sLunarBody, false)
+        post(ctx, sLunarTitle, sLunarBody, false, respectToggle = false)
         prefs.edit().putInt("lunar_shown", year).apply()
     }
 
@@ -190,7 +199,7 @@ object Notifications {
         val year = Calendar.getInstance().get(Calendar.YEAR)
         val prefs = ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
         if (prefs.getInt("diwali_shown", 0) == year) return
-        post(ctx, sDiwaliTitle, sDiwaliBody, false)
+        post(ctx, sDiwaliTitle, sDiwaliBody, false, respectToggle = false)
         prefs.edit().putInt("diwali_shown", year).apply()
     }
 }

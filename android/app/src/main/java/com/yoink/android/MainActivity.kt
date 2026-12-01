@@ -23,9 +23,10 @@ class MainActivity : NativeActivity() {
         current = java.lang.ref.WeakReference(this)
         applyBars()
         ensureStoragePermission()
-        // Ask for notification permission on first launch when notifications are
-        // on (Android 13+); the toggle re-asks if it was turned on later.
-        if (Notifications.enabled(this)) requestNotificationPermission()
+        // Ask for notification permission on first launch (Android 13+), even if
+        // the download/update toggle is off: the seasonal greetings reach everyone
+        // and need it too. No-ops once granted or once the OS stops prompting.
+        requestNotificationPermission()
         // A share that cold-starts the app: the native UI isn't up yet, so the
         // URL is stashed on the Rust side and the first frame picks it up.
         handleShare(intent)
