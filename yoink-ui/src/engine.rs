@@ -214,6 +214,13 @@ pub trait DownloadEngine {
     /// Download, verify (minisign) and install the pending update. Default: no-op.
     fn install_update(&self) {}
 
+    /// A short status for the in-app update check, shown on the Settings update
+    /// row: "checking" while a check runs, "uptodate" when none was found, or
+    /// "available" when a newer one was. Empty before any check. Default: empty.
+    fn update_status(&self) -> String {
+        String::new()
+    }
+
     /// Run a live search for `query` on `source` ("youtube"/"soundcloud"); results
     /// arrive via `take_search`. Default: no-op.
     fn search(&self, _query: &str, _source: &str) {}

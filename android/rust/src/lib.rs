@@ -61,6 +61,10 @@ static DOWNLOAD_DIR: Mutex<Option<String>> = Mutex::new(None);
 /// A newer release found by the update check, as `version␟url␟signature`; the UI
 /// reads it once to show the update banner. `None` when up to date / not checked.
 static UPDATE_INFO: Mutex<Option<String>> = Mutex::new(None);
+/// The in-app update check's status for the Settings row: "checking" while a
+/// check runs, "uptodate" when none was found, "available" when one was. `None`
+/// before any check.
+static UPDATE_STATUS: Mutex<Option<String>> = Mutex::new(None);
 /// Live-search results pushed from Kotlin as a JSON array of {title,url,subtitle},
 /// read once by the UI. `None` when no fresh results are pending.
 static SEARCH_RESULTS: Mutex<Option<String>> = Mutex::new(None);
@@ -128,7 +132,13 @@ impl DownloadEngine for JniEngine {
         call_engine_string(path, "setDownloadDir");
     }
     fn check_update(&self) {
+        if let Ok(mut s) = UPDATE_STATUS.lock() {
+            *s = Some("checking".to_string());
+        }
         call_engine_string("", "checkUpdate");
+    }
+    fn update_status(&self) -> String {
+        UPDATE_STATUS.lock().ok().and_then(|g| g.clone()).unwrap_or_default()
     }
     fn take_update(&self) -> Option<String> {
         // UPDATE_INFO is "version␟url␟sig"; the banner only needs the version.
@@ -1123,9 +1133,14 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeCheckUpdate<'l>(
         if let Ok(mut u) = UPDATE_INFO.lock() {
             *u = Some(info.clone());
         }
-        if let Some(ctx) = CTX.get() {
-            ctx.request_repaint();
-        }
+    }
+    // Record the outcome for the Settings update row, then wake the UI either way
+    // so "Comprobando…" settles into "al día" or the new-version note.
+    if let Ok(mut s) = UPDATE_STATUS.lock() {
+        *s = Some(if info.is_empty() { "uptodate" } else { "available" }.to_string());
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
     }
     env.new_string(info)
         .map(JString::into_raw)

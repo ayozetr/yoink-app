@@ -51,13 +51,28 @@ pub enum ThemeMode {
 }
 
 /// Loudness targets offered when "Normalize audio" is on: (LUFS, what it is).
-const LOUDNESS_TARGETS: [(i32, &str); 6] = [
+const LOUDNESS_TARGETS: [(i32, &str); 21] = [
+    (-5, ""),
+    (-6, ""),
+    (-7, ""),
+    (-8, ""),
     (-9, ""),
+    (-10, ""),
     (-11, ""),
+    (-12, ""),
+    (-13, ""),
     (-14, "Spotify/YouTube"),
+    (-15, ""),
     (-16, "Apple Music"),
+    (-17, ""),
     (-18, ""),
+    (-19, ""),
+    (-20, ""),
+    (-21, ""),
+    (-22, ""),
     (-23, "EBU R128"),
+    (-24, ""),
+    (-25, ""),
 ];
 
 /// UI-only state for the shared screen (no platform types beyond egui's own).
@@ -1701,8 +1716,7 @@ impl YoinkApp {
         let mut open_terms = false;
         let mut open_licenses = false;
         settings_card(ui, &pal, |ui| {
-            help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
-            card_divider(ui, &pal);
+            // About (version + GitHub) on top.
             let version = engine.app_version();
             let about = if version.is_empty() { "Yoink".to_string() } else { format!("Yoink {version}") };
             detail_row(ui, &pal, tl(self.lang, "set.about"), &about, |ui| {
@@ -1711,8 +1725,38 @@ impl YoinkApp {
                 }
             });
             card_divider(ui, &pal);
-            // Support the project (Ko-fi), same link as the desktop's About.
-            detail_row(ui, &pal, tl(self.lang, "about.donate"), "ko-fi.com/ayozetr", |ui| {
+            // Update the app in place: check now, and install when one is found.
+            let ustatus = engine.update_status();
+            let note = if let Some(ver) = &self.update_version {
+                format!("{} {ver}", tl(self.lang, "m.update.available"))
+            } else {
+                match ustatus.as_str() {
+                    "checking" => tl(self.lang, "m.update.checking").to_string(),
+                    "uptodate" => tl(self.lang, "about.uptodate").to_string(),
+                    _ => tl(self.lang, "m.update.check_help").to_string(),
+                }
+            };
+            detail_row(ui, &pal, tl(self.lang, "m.update.check"), &note, |ui| {
+                if self.update_version.is_some() {
+                    if ui.button(tl(self.lang, "m.update.action")).clicked() {
+                        engine.install_update();
+                    }
+                } else {
+                    let checking = ustatus == "checking";
+                    if ui
+                        .add_enabled(!checking, egui::Button::new(tl(self.lang, "m.update.check_btn")))
+                        .clicked()
+                    {
+                        engine.check_update();
+                    }
+                }
+            });
+            card_divider(ui, &pal);
+            // Check on launch (the toggle), below the manual check.
+            help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
+            card_divider(ui, &pal);
+            // Support the project (Ko-fi): short label, the link below it.
+            detail_row(ui, &pal, tl(self.lang, "about.support"), "ko-fi.com/ayozetr", |ui| {
                 if ui.button("Ko-fi").clicked() {
                     engine.open_url("https://ko-fi.com/ayozetr");
                 }
