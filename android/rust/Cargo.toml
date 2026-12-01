@@ -33,3 +33,9 @@ image = { version = "0.25.5", default-features = false, features = ["png"] }
 
 [profile.release]
 strip = true
+
+# egui-winit 0.37.0 with one change (marked "yoink:" in src/lib.rs): on Android it
+# doesn't hide and re-show the soft keyboard on every tap in a focused text field.
+# Drop it once upstream does the same.
+[patch.crates-io]
+egui-winit = { path = "patches/egui-winit" }
