@@ -17,6 +17,9 @@ path = "src/main.rs"
 yoink-ui = { path = "../yoink-ui" }
 eframe = "0.37.0"
 egui = "0.37.0"
+# epaint's color glyphs (COLR / CBDT / sbix), so emoji in titles draw from the
+# system's color emoji font instead of as boxes; eframe doesn't turn it on.
+epaint = { version = "0.37.0", default-features = false, features = ["color_fonts"] }
 egui_extras = { version = "0.37.0", features = ["all_loaders"] }
 image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "webp"] }
 tokio = { version = "1.43.0", features = ["rt-multi-thread", "macros", "sync", "time"] }

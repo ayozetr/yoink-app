@@ -856,6 +856,7 @@ dependencies = [
  "hashbrown",
  "log",
  "peniko",
+ "png 0.18.1",
  "skrifa",
  "smallvec",
  "vello_common",
@@ -3015,6 +3016,7 @@ dependencies = [
  "guillotiere",
  "log",
  "peniko",
+ "png 0.18.1",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -3028,6 +3030,7 @@ dependencies = [
  "bytemuck",
  "glifo",
  "hashbrown",
+ "png 0.18.1",
  "vello_common",
 ]
 
@@ -3604,6 +3607,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_extras",
+ "epaint",
  "image",
  "jni 0.21.1",
  "log",

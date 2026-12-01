@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Ayoze Torres
 
-//! Fallback typefaces from the system for the scripts the bundled fonts lack:
-//! Inter and egui's own fonts cover Latin, Greek and Cyrillic, so the Chinese,
-//! Japanese, Korean and Hindi language names (and UI), and titles in those or in
-//! Arabic, Hebrew or Thai, would show as empty boxes. Nothing is bundled for
-//! them (a CJK font alone is tens of megabytes): each platform lists where its
-//! system keeps one, and the first file that exists in each group is used.
+//! Fallback typefaces from the system for what the bundled fonts lack: color
+//! emoji (drawn with epaint's color_fonts feature, which the platforms turn
+//! on), and other scripts. Inter and egui's own fonts cover Latin, Greek and
+//! Cyrillic, so emoji, the Chinese, Japanese, Korean and Hindi language names
+//! (and UI), and titles in those or in Arabic, Hebrew or Thai, would show as
+//! empty boxes. Nothing is bundled for them (a CJK font alone is tens of
+//! megabytes): each platform lists where its system keeps one, and the first
+//! file that exists in each group is used.
 
 use std::sync::Arc;
 

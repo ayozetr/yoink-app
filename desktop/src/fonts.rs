@@ -26,8 +26,19 @@ pub fn semibold() -> FontFamily {
 
 /// Register Inter (UI) and Gloock (titles). Call once, before the first frame.
 /// Where Linux, Windows and macOS keep a font for each script the bundled ones
-/// lack (CJK, Devanagari, Arabic, Hebrew, Thai); see yoink_ui::fonts.
+/// lack (emoji, CJK, Devanagari, Arabic, Hebrew, Thai); see yoink_ui::fonts.
 const SYSTEM_FALLBACKS: &[&[&str]] = &[
+    // Emoji first, so symbols they share with the script fonts (❤, ☀…) come in
+    // color; drawn through epaint's color_fonts.
+    &[
+        "/usr/share/fonts/noto/NotoColorEmoji.ttf",
+        "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+        "/usr/share/fonts/google-noto-color-emoji-fonts/NotoColorEmoji.ttf",
+        "/usr/share/fonts/noto-emoji/NotoColorEmoji.ttf",
+        "/usr/share/fonts/joypixels/JoyPixels.ttf",
+        "C:\\Windows\\Fonts\\seguiemj.ttf",
+        "/System/Library/Fonts/Apple Color Emoji.ttc",
+    ],
     &[
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",

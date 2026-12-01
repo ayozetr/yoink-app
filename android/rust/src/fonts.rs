@@ -21,6 +21,10 @@ pub fn display() -> FontFamily {
 
 /// Where Android keeps a font for each script the bundled ones lack.
 const SYSTEM_FALLBACKS: &[&[&str]] = &[
+    // Emoji first, so symbols they share with the script fonts (❤, ☀…) come in
+    // color; drawn through epaint's color_fonts.
+    &["/system/fonts/NotoColorEmoji.ttf"],
+    &["/system/fonts/NotoColorEmojiFlags.ttf"],
     &["/system/fonts/NotoSansCJK-Regular.ttc", "/system/fonts/DroidSansFallback.ttf"],
     &[
         "/system/fonts/NotoSansDevanagari-VF.ttf",

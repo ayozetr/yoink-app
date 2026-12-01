@@ -12,6 +12,7 @@ use jni::objects::{GlobalRef, JByteArray, JClass, JString, JValue};
 use jni::sys::{jboolean, jint, jlong, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
+use yoink_ui::text::plain_letters;
 use yoink_ui::{
     theme, DownloadEngine, DownloadRequest, HistoryEntry, QueueItem, QueueState, VideoInfo,
     YoinkApp,
@@ -211,9 +212,9 @@ impl DownloadEngine for JniEngine {
         Some(
             arr.iter()
                 .map(|e| yoink_ui::SearchHit {
-                    title: str_of(e, "title"),
+                    title: plain_letters(&str_of(e, "title")),
                     url: str_of(e, "url"),
-                    subtitle: str_of(e, "subtitle"),
+                    subtitle: plain_letters(&str_of(e, "subtitle")),
                 })
                 .filter(|h| !h.url.is_empty())
                 .collect(),
@@ -340,8 +341,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
     let uploader: String = env.get_string(&uploader).map(Into::into).unwrap_or_default();
     let result = if ok != 0 {
         Ok(VideoInfo {
-            title,
-            uploader,
+            title: plain_letters(&title),
+            uploader: plain_letters(&uploader),
             duration: format_duration(duration),
             has_subs: has_subs != 0,
             has_chapters: has_chapters != 0,
@@ -405,8 +406,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
         .iter()
         .map(|v| HistoryEntry {
             id: str_of(v, "id"),
-            title: str_of(v, "title"),
-            uploader: str_of(v, "uploader"),
+            title: plain_letters(&str_of(v, "title")),
+            uploader: plain_letters(&str_of(v, "uploader")),
             url: str_of(v, "url"),
             audio: v.get("audio").and_then(|x| x.as_bool()).unwrap_or(false),
             format: str_of(v, "format"),
@@ -492,7 +493,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeQueue<'l>(
         .iter()
         .map(|v| QueueItem {
             id: str_of(v, "id"),
-            title: str_of(v, "title"),
+            title: plain_letters(&str_of(v, "title")),
             audio: flag(v, "audio"),
             has_thumb: flag(v, "thumb"),
             state: match v.get("state").and_then(|x| x.as_str()).unwrap_or("") {
