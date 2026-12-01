@@ -49,9 +49,11 @@ jobs:
         run: cargo clippy --manifest-path yoink-ui/Cargo.toml --all-targets -- -D warnings
       - name: Build debug APKs
         working-directory: android
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
-        run: ./gradlew --no-daemon assembleDebug
+        # $ANDROID_HOME is a runner OS env var (not in the Actions `env` context),
+        # so point the Rust build at the NDK through the shell, where it expands.
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          ./gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v7
         with:
           name: debug-apks
