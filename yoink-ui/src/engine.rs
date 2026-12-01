@@ -63,6 +63,9 @@ pub struct QueueItem {
     pub id: String,
     pub title: String,
     pub audio: bool,
+    /// The chosen output format (e.g. "mp3", "mp4"), shown as a small badge on
+    /// the queue card's thumbnail; empty when unknown.
+    pub format: String,
     /// A thumbnail can be asked for (`request_thumb` with "q:" + id).
     pub has_thumb: bool,
     pub state: QueueState,

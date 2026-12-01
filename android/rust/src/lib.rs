@@ -561,6 +561,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeQueue<'l>(
             id: str_of(v, "id"),
             title: plain_letters(&str_of(v, "title")),
             audio: flag(v, "audio"),
+            format: str_of(v, "format"),
             has_thumb: flag(v, "thumb"),
             state: match v.get("state").and_then(|x| x.as_str()).unwrap_or("") {
                 "running" => QueueState::Running,

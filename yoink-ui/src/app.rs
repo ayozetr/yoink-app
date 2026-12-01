@@ -1391,6 +1391,24 @@ impl YoinkApp {
                                 engine.request_thumb(&key);
                             }
                         }
+                        // A small format badge (MP3, MP4…) in the thumbnail's
+                        // bottom-right corner, over whatever's behind it.
+                        if !item.format.is_empty() {
+                            let galley = ui.painter().layout_no_wrap(
+                                item.format.to_uppercase(),
+                                egui::FontId::proportional(9.5),
+                                Color32::WHITE,
+                            );
+                            let pad = egui::vec2(5.0, 2.0);
+                            let bsize = galley.size() + pad * 2.0;
+                            let bmin = rect.right_bottom() - bsize - egui::vec2(3.0, 3.0);
+                            ui.painter().rect_filled(
+                                egui::Rect::from_min_size(bmin, bsize),
+                                egui::CornerRadius::same(4),
+                                Color32::from_black_alpha(190),
+                            );
+                            ui.painter().galley(bmin + pad, galley, Color32::WHITE);
+                        }
                         ui.add_space(4.0);
                         // The card's one action, on the right: cancel while it's
                         // going, retry / remove once it's over.

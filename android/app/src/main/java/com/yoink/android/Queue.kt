@@ -292,6 +292,12 @@ object Queue {
                     .put("id", it.id)
                     .put("title", it.title)
                     .put("audio", it.audio)
+                    // The chosen output format, for the queue card's badge
+                    // (audio codec for audio, container for video).
+                    .put(
+                        "format",
+                        it.spec?.optString(if (it.audio) "audioFormat" else "container").orEmpty(),
+                    )
                     .put("thumb", it.thumb.startsWith("https://"))
                     .put("state", it.state.key)
                     .put("percent", it.percent)
