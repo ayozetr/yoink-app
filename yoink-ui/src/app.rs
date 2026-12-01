@@ -2309,22 +2309,17 @@ impl YoinkApp {
                             // "+1000" in Inter so the plus renders cleanly, not Gloock.
                             ui.label(RichText::new(t("Más de 1000 webs compatibles", "Over 1000 supported sites")).size(16.0).strong().color(pal.accent));
                             ui.add_space(14.0);
-                            // A left row, then two more examples centered under it.
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 7.0;
-                                for c in ["YouTube", "TikTok", "Instagram"] {
-                                    onboard_chip(ui, &pal, c);
-                                }
-                            });
-                            ui.add_space(7.0);
-                            ui.vertical_centered(|ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 7.0;
-                                    for c in ["SoundCloud", "Vimeo"] {
-                                        onboard_chip(ui, &pal, c);
-                                    }
-                                });
-                            });
+                            // A wide, shuffled mix of video sites and music services,
+                            // all supported on Android (yt-dlp + the music importers).
+                            onboard_chips(
+                                ui,
+                                &pal,
+                                &[
+                                    "YouTube", "Spotify", "TikTok", "Apple Music", "Instagram",
+                                    "SoundCloud", "Vimeo", "TIDAL", "X", "Deezer", "Dailymotion",
+                                    "YouTube Music", "Facebook", "Amazon Music", "Bluesky", "Threads",
+                                ],
+                            );
                         }
                         1 => {
                             ui.add_space(20.0);
@@ -3107,6 +3102,44 @@ fn onboard_chip(ui: &mut egui::Ui, pal: &crate::theme::Palette, text: &str) {
         .show(ui, |ui| {
             ui.label(RichText::new(text).size(11.5).color(pal.fg_dim));
         });
+}
+
+/// Lay chips out in centered rows that fit the width (a real wrapping flow, since
+/// egui's horizontal_wrapped left-aligns and measures awkwardly here).
+fn onboard_chips(ui: &mut egui::Ui, pal: &crate::theme::Palette, items: &[&str]) {
+    let gap = 7.0;
+    let avail = ui.available_width();
+    let width_of = |ui: &egui::Ui, c: &str| -> f32 {
+        let g = ui.painter().layout_no_wrap(c.to_string(), egui::FontId::proportional(11.5), pal.fg_dim);
+        g.size().x + 24.0
+    };
+    let mut rows: Vec<Vec<&str>> = Vec::new();
+    let mut cur: Vec<&str> = Vec::new();
+    let mut cur_w = 0.0;
+    for &c in items {
+        let w = width_of(ui, c);
+        let next = if cur.is_empty() { w } else { cur_w + gap + w };
+        if !cur.is_empty() && next > avail {
+            rows.push(std::mem::take(&mut cur));
+            cur_w = 0.0;
+        }
+        cur_w = if cur.is_empty() { w } else { cur_w + gap + w };
+        cur.push(c);
+    }
+    if !cur.is_empty() {
+        rows.push(cur);
+    }
+    for row in rows {
+        ui.vertical_centered(|ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for c in row {
+                    onboard_chip(ui, pal, c);
+                }
+            });
+        });
+        ui.add_space(gap);
+    }
 }
 
 /// A left-aligned icon + title + subtitle row for the onboarding steps.
