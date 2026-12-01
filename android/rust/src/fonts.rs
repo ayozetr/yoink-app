@@ -19,8 +19,36 @@ pub fn display() -> FontFamily {
     FontFamily::Name("display".into())
 }
 
+/// Where Android keeps a font for each script the bundled ones lack.
+const SYSTEM_FALLBACKS: &[&[&str]] = &[
+    &["/system/fonts/NotoSansCJK-Regular.ttc", "/system/fonts/DroidSansFallback.ttf"],
+    &[
+        "/system/fonts/NotoSansDevanagari-VF.ttf",
+        "/system/fonts/NotoSansDevanagari-Regular.otf",
+        "/system/fonts/NotoSansDevanagari-Regular.ttf",
+    ],
+    &["/system/fonts/NotoNaskhArabic-Regular.ttf"],
+    &["/system/fonts/NotoSansHebrew-Regular.ttf"],
+    &["/system/fonts/NotoSansThai-Regular.ttf"],
+];
+
 /// Register Inter (UI) and Gloock (titles). Call once, before the first frame.
+/// The system's fallbacks for other scripts (yoink_ui::fonts) are read on a
+/// thread of their own and swapped in when ready, so they don't delay startup.
 pub fn install(ctx: &egui::Context) {
+    ctx.set_fonts(definitions());
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let mut fonts = definitions();
+        if yoink_ui::fonts::add_system_fallbacks(&mut fonts, SYSTEM_FALLBACKS) {
+            ctx.set_fonts(fonts);
+            ctx.request_repaint();
+        }
+    });
+}
+
+/// The bundled fonts: Inter leading the UI, Gloock for titles.
+fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     fonts
         .font_data
@@ -42,12 +70,15 @@ pub fn install(ctx: &egui::Context) {
     // A dedicated family for display titles.
     fonts
         .families
-        .insert(FontFamily::Name("display".into()), vec!["gloock".to_owned()]);
+        .insert(
+            FontFamily::Name("display".into()),
+            // Inter covers what Gloock lacks (Cyrillic and Greek titles).
+            vec!["gloock".to_owned(), "inter".to_owned()],
+        );
     // Semibold emphasis, falling back to Inter for any missing glyph.
     fonts.families.insert(
         FontFamily::Name("semibold".into()),
         vec!["inter-semibold".to_owned(), "inter".to_owned()],
     );
-
-    ctx.set_fonts(fonts);
+    fonts
 }

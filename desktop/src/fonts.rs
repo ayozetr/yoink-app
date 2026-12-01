@@ -25,7 +25,64 @@ pub fn semibold() -> FontFamily {
 }
 
 /// Register Inter (UI) and Gloock (titles). Call once, before the first frame.
+/// Where Linux, Windows and macOS keep a font for each script the bundled ones
+/// lack (CJK, Devanagari, Arabic, Hebrew, Thai); see yoink_ui::fonts.
+const SYSTEM_FALLBACKS: &[&[&str]] = &[
+    &[
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "C:\\Windows\\Fonts\\msyh.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
+    ],
+    // Windows has no single CJK face: Japanese and Korean come separately.
+    &["C:\\Windows\\Fonts\\YuGothM.ttc", "C:\\Windows\\Fonts\\meiryo.ttc"],
+    &["C:\\Windows\\Fonts\\malgun.ttf"],
+    &[
+        "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/google-noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/google-noto-vf/NotoSansDevanagari[wght].ttf",
+        "C:\\Windows\\Fonts\\Nirmala.ttf",
+        "/System/Library/Fonts/Kohinoor.ttc",
+    ],
+    &[
+        "/usr/share/fonts/noto/NotoNaskhArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+    ],
+    &[
+        "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf",
+    ],
+    &[
+        "/usr/share/fonts/noto/NotoSansThai-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf",
+        "C:\\Windows\\Fonts\\LeelawUI.ttf",
+    ],
+];
+
+/// Register Inter (UI) and Gloock (titles). The system's fallbacks for other
+/// scripts are read on a thread of their own and swapped in when ready, so they
+/// don't delay the first frame.
 pub fn install(ctx: &egui::Context) {
+    ctx.set_fonts(definitions());
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let mut fonts = definitions();
+        if yoink_ui::fonts::add_system_fallbacks(&mut fonts, SYSTEM_FALLBACKS) {
+            ctx.set_fonts(fonts);
+            ctx.request_repaint();
+        }
+    });
+}
+
+/// The bundled fonts: Inter leading the UI, Gloock for titles.
+fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     fonts
         .font_data
@@ -47,9 +104,10 @@ pub fn install(ctx: &egui::Context) {
         .insert(0, "inter".to_owned());
 
     // A dedicated family for titles.
+    // Inter covers what Gloock lacks (Cyrillic and Greek titles).
     fonts.families.insert(
         FontFamily::Name("display".into()),
-        vec!["gloock".to_owned()],
+        vec!["gloock".to_owned(), "inter".to_owned()],
     );
 
     // Semibold emphasis; fall back to egui's default fonts for missing glyphs.
@@ -57,6 +115,5 @@ pub fn install(ctx: &egui::Context) {
         FontFamily::Name("semibold".into()),
         vec!["inter-semibold".to_owned(), "inter".to_owned()],
     );
-
-    ctx.set_fonts(fonts);
+    fonts
 }
