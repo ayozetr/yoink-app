@@ -182,6 +182,10 @@ pub struct YoinkApp {
     /// Where a touch press began (position + time), to detect a left/right swipe
     /// that moves between tabs.
     swipe_start: Option<(egui::Pos2, f64)>,
+    /// The tab the content transition is currently animating to, and when it
+    /// started — for a quick fade + rise whenever the tab changes.
+    anim_tab: Tab,
+    anim_at: f64,
     /// Fire the update check once per launch (when `check_updates` is on).
     update_checked: bool,
     /// The newer version an update check found (e.g. "5.2.0"), shown as a banner
@@ -246,6 +250,8 @@ impl Default for YoinkApp {
             legal: None,
             scroll_to_top: false,
             swipe_start: None,
+            anim_tab: Tab::Inicio,
+            anim_at: 0.0,
             update_checked: false,
             update_version: None,
             heading_family: FontFamily::Proportional,
@@ -562,29 +568,44 @@ impl YoinkApp {
             scroll = scroll.vertical_scroll_offset(0.0);
             self.scroll_to_top = false;
         }
+        // A quick fade + rise whenever the active tab changes, so switching tabs
+        // (by swipe or by tapping the nav) feels animated instead of snapping.
+        let now = ui.input(|i| i.time);
+        if self.tab != self.anim_tab {
+            self.anim_tab = self.tab;
+            self.anim_at = now;
+        }
+        let raw = ((now - self.anim_at) / 0.18).clamp(0.0, 1.0) as f32;
+        let eased = raw * raw * (3.0 - 2.0 * raw); // smoothstep
+        if raw < 1.0 {
+            ui.ctx().request_repaint();
+        }
         scroll.show(ui, |ui| {
-                ui.add_space(6.0);
+                ui.add_space(6.0 + (1.0 - eased) * 10.0);
                 // A side gutter on phones; centered and width-capped on wide
                 // screens so lines and the thumbnail don't stretch edge to edge.
                 let avail = ui.available_width();
                 let col = (avail - side_gutter * 2.0).clamp(0.0, CONTENT_MAX_WIDTH);
                 let margin = ((avail - col) * 0.5).max(0.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(margin);
-                    ui.vertical(|ui| {
-                        ui.set_max_width(col);
-                        if let Some((title_key, body)) = self.legal {
-                            self.legal_view(ui, title_key, body);
-                        } else if self.browse.is_some() {
-                            self.folder_browser(ui, engine);
-                        } else {
-                            match self.tab {
-                                Tab::Inicio => self.inicio(ui, engine),
-                                Tab::Cola => self.cola(ui, engine),
-                                Tab::Historial => self.historial(ui, engine),
-                                Tab::Ajustes => self.ajustes(ui, engine),
+                ui.scope(|ui| {
+                    ui.multiply_opacity(eased);
+                    ui.horizontal(|ui| {
+                        ui.add_space(margin);
+                        ui.vertical(|ui| {
+                            ui.set_max_width(col);
+                            if let Some((title_key, body)) = self.legal {
+                                self.legal_view(ui, title_key, body);
+                            } else if self.browse.is_some() {
+                                self.folder_browser(ui, engine);
+                            } else {
+                                match self.tab {
+                                    Tab::Inicio => self.inicio(ui, engine),
+                                    Tab::Cola => self.cola(ui, engine),
+                                    Tab::Historial => self.historial(ui, engine),
+                                    Tab::Ajustes => self.ajustes(ui, engine),
+                                }
                             }
-                        }
+                        });
                     });
                 });
                 ui.add_space(12.0);
