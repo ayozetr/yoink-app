@@ -12,13 +12,14 @@ import android.os.Build
 import java.util.Calendar
 import java.util.concurrent.atomic.AtomicInteger
 
-// System notifications for a finished/failed download and a newer release. The
-// UI's "Notifications" toggle gates these (persisted in the "yoink" prefs); on
-// Android 13+ POST_NOTIFICATIONS is also required, so posting is a no-op until
-// the user grants it. The text is localized by the app itself: Rust pushes the
-// strings in the UI's language via Engine.setNotificationStrings, so the
-// notification reads in the user's language (Spanish defaults until the first
-// push). Uses the platform Notification APIs (no androidx).
+// System notifications for a finished/failed download, a newer release, and the
+// seasonal greetings. The UI's "Notifications" toggle gates only the download and
+// update ones (persisted in the "yoink" prefs); the greetings post regardless
+// (respectToggle = false). On Android 13+ POST_NOTIFICATIONS is also required, so
+// posting is a no-op until the user grants it. The text is localized by the app
+// itself: Rust pushes the strings in the UI's language via
+// Engine.setNotificationStrings, so a notification reads in the user's language
+// (Spanish defaults until the first push). Uses the platform Notification APIs.
 object Notifications {
     private const val CHANNEL_ID = "yoink"
     private val nextId = AtomicInteger(4100)

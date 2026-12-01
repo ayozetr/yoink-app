@@ -163,7 +163,9 @@ class NewYearReceiver : BroadcastReceiver() {
         private fun setAlarm(ctx: Context, req: Int, kind: String, atMillis: Long) {
             val mgr = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             try {
-                mgr.set(AlarmManager.RTC_WAKEUP, atMillis, pendingIntent(ctx, req, kind))
+                // allowWhileIdle so Doze doesn't defer a 23:55 greeting past
+                // midnight; still inexact, so no SCHEDULE_EXACT_ALARM is needed.
+                mgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pendingIntent(ctx, req, kind))
             } catch (t: Throwable) {
                 Log.w("yoink", "could not schedule greeting alarm", t)
             }
