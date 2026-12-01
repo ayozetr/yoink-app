@@ -26,6 +26,9 @@ class App : Application() {
         Engine.nativeInsets(barHeightPx("status_bar_height"), barHeightPx("navigation_bar_height"))
         // Load the persisted download history and hand it to the UI.
         History.init(this)
+        // Restore the queue; downloads the last run left unfinished queue again
+        // (they wait on the io worker until the engine below is ready).
+        Queue.init(this)
         // Seed the UI language from the device locale (a saved choice overrides it).
         Engine.nativeLang(Locale.getDefault().language)
         // The system's dark mode, for the "System" theme (MainActivity keeps it current).

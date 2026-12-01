@@ -417,13 +417,15 @@ object Engine {
     // The folder's current filenames, snapshotted before a download so the file
     // that lands can be identified by diff.
     // After a canceled download: delete the partial files it left (yt-dlp's
-    // .part / .ytdl / fragment files that weren't there before it started).
-    private fun removePartials(dir: File, before: Set<String>) {
+    // .part / .ytdl / fragment files that are new since it started, or that it
+    // went on writing: a download resumed after a restart carries on an old one).
+    private fun removePartials(dir: File, before: Set<String>, startedAt: Long) {
         for (f in dir.listFiles().orEmpty()) {
             val n = f.name
             val partial = n.endsWith(".part") || n.endsWith(".ytdl") || n.contains(".part-Frag") ||
                 n.contains(".temp.")
-            if (f.isFile && partial && n !in before && f.delete()) Log.i("yoink", "removed partial $n")
+            val ours = n !in before || f.lastModified() >= startedAt
+            if (f.isFile && partial && ours && f.delete()) Log.i("yoink", "removed partial $n")
         }
     }
 
@@ -992,15 +994,81 @@ object Engine {
         musicFolders: Boolean,
         normalizeLufs: Int, // 0: leave the loudness as it is
     ) {
-        // The queue item exists from now, waiting behind any download before it;
-        // retrying it asks for the same download again.
+        // Everything needed to run this download again (retry, or after a
+        // restart), with what its analysis said about the link.
         val info = infoCache[url]
-        val queued = Queue.add(info?.title?.ifEmpty { null } ?: url, url, audioOnly, info?.thumb ?: "") {
-            startDownload(
-                url, audioOnly, quality, container, audioFormat, audioBitrate, embedSubs,
-                embedChapters, embedLyrics, poToken, musicFolders, normalizeLufs,
-            )
+        enqueueLink(
+            JSONObject()
+                .put("type", "link")
+                .put("url", url)
+                .put("audioOnly", audioOnly)
+                .put("quality", quality)
+                .put("container", container)
+                .put("audioFormat", audioFormat)
+                .put("audioBitrate", audioBitrate)
+                .put("embedSubs", embedSubs)
+                .put("embedChapters", embedChapters)
+                .put("embedLyrics", embedLyrics)
+                .put("poToken", poToken)
+                .put("musicFolders", musicFolders)
+                .put("normalizeLufs", normalizeLufs)
+                .put("title", info?.title ?: "")
+                .put("uploader", info?.uploader ?: "")
+                .put("thumb", info?.thumb ?: ""),
+        )
+    }
+
+    // Run a queued download again from its spec (Queue.retry, or one a restart
+    // interrupted): a "link" from startDownload or a music "track".
+    fun rerun(spec: JSONObject) {
+        when (spec.optString("type")) {
+            "link" -> enqueueLink(spec)
+            "track" -> {
+                val t = TrackMeta(
+                    spec.optString("trackUrl"), spec.optString("trackTitle"), spec.optString("artists"),
+                    spec.optString("album"), spec.optString("year"), spec.optString("isrc"),
+                    spec.optLong("durationMs"), spec.optString("cover"),
+                )
+                val item = trackItem(t, spec)
+                io.execute { downloadMusicTrack(t, spec, item) }
+            }
         }
+    }
+
+    // A music track's queue item; its spec carries the link's options too.
+    private fun trackItem(t: TrackMeta, options: JSONObject): Queue.Item {
+        val spec = JSONObject(options.toString())
+            .put("type", "track")
+            .put("trackUrl", t.url)
+            .put("trackTitle", t.title)
+            .put("artists", t.artists)
+            .put("album", t.album)
+            .put("year", t.year)
+            .put("isrc", t.isrc)
+            .put("durationMs", t.durationMs)
+            .put("cover", t.coverUrl)
+        return Queue.add("${t.artists} - ${t.title}", spec.optString("url"), true, t.coverUrl, spec)
+    }
+
+    // Queue a link download and run it on the io worker, in turn.
+    private fun enqueueLink(spec: JSONObject) {
+        val url = spec.optString("url")
+        val audioOnly = spec.optBoolean("audioOnly")
+        val quality = spec.optString("quality")
+        val container = spec.optString("container")
+        val audioFormat = spec.optString("audioFormat")
+        val audioBitrate = spec.optString("audioBitrate")
+        val embedSubs = spec.optBoolean("embedSubs")
+        val embedChapters = spec.optBoolean("embedChapters")
+        val embedLyrics = spec.optBoolean("embedLyrics")
+        val poToken = spec.optBoolean("poToken")
+        val musicFolders = spec.optBoolean("musicFolders")
+        val normalizeLufs = spec.optInt("normalizeLufs")
+        val title0 = spec.optString("title").ifEmpty { infoCache[url]?.title.orEmpty() }
+        val uploader = spec.optString("uploader").ifEmpty { infoCache[url]?.uploader.orEmpty() }
+        val thumb = spec.optString("thumb").ifEmpty { infoCache[url]?.thumb.orEmpty() }
+        // The queue item exists from now, waiting behind any download before it.
+        val queued = Queue.add(title0.ifEmpty { url }, url, audioOnly, thumb, spec)
         io.execute {
             if (queued.canceled) return@execute
             // Only real http(s) links: the URL becomes yt-dlp's first argv entry,
@@ -1035,31 +1103,18 @@ object Engine {
                 // The link's item gives way to one per track, all queued at once
                 // so the whole album shows; each can be canceled or retried.
                 Queue.removeItem(queued)
-                // A track's item; retrying it queues the track again on its own.
-                fun enqueueTrack(t: TrackMeta): Queue.Item =
-                    Queue.add("${t.artists} - ${t.title}", url, true, t.coverUrl) {
-                        val again = enqueueTrack(t)
-                        io.execute {
-                            downloadMusicTrack(
-                                t, audioFormat, audioBitrate, embedLyrics, poToken, musicFolders,
-                                normalizeLufs, url, again,
-                            )
-                        }
-                    }
                 // Added last-first, so the queue (newest on top) reads in album order.
-                val items = m.tracks.reversed().map { t -> t to enqueueTrack(t) }.reversed()
+                val items = m.tracks.reversed().map { t -> t to trackItem(t, spec) }.reversed()
                 for ((t, item) in items) {
                     if (item.canceled) continue
-                    downloadMusicTrack(
-                        t, audioFormat, audioBitrate, embedLyrics, poToken, musicFolders,
-                        normalizeLufs, url, item,
-                    )
+                    downloadMusicTrack(t, spec, item)
                 }
                 pendingMusic = null
                 return@execute
             }
             // Normal yt-dlp download (video or audio).
             var before: Set<String>? = null // the folder before yt-dlp ran
+            val startedAt = System.currentTimeMillis()
             try {
                 val dir = downloadDir()
                 val req = YoutubeDLRequest(url)
@@ -1128,10 +1183,10 @@ object Engine {
                     }
                 }
                 Queue.finish(queued, title)
-                History.add(App.appContext, title, finalFile, url, audioOnly, info?.uploader ?: "", info?.thumb ?: "")
+                History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
             } catch (e: Exception) {
                 Log.e("yoink", "download failed", e)
-                if (queued.canceled) before?.let { removePartials(downloadDir(), it) }
+                if (queued.canceled) before?.let { removePartials(downloadDir(), it, startedAt) }
                 Queue.fail(queued, errorLine(e))
                 report(-1, "error: ${e.message}")
             }
@@ -1141,20 +1196,18 @@ object Engine {
     // Download one resolved music track from its best YouTube source, then tag it
     // with the track's own metadata (+ cover, + lyrics). Runs on the io worker,
     // with its own queue item. Best-effort: a no-match or error fails the item.
-    // A retry calls it again with a fresh item (Queue.retry).
-    private fun downloadMusicTrack(
-        track: TrackMeta,
-        audioFormat: String,
-        audioBitrate: String,
-        embedLyrics: Boolean,
-        poToken: Boolean,
-        musicFolders: Boolean,
-        normalizeLufs: Int,
-        sourceUrl: String, // the music link the user gave (download again)
-        queued: Queue.Item,
-    ) {
+    // A retry runs it again from the item's spec (rerun).
+    private fun downloadMusicTrack(track: TrackMeta, options: JSONObject, queued: Queue.Item) {
+        val audioFormat = options.optString("audioFormat")
+        val audioBitrate = options.optString("audioBitrate")
+        val embedLyrics = options.optBoolean("embedLyrics")
+        val poToken = options.optBoolean("poToken")
+        val musicFolders = options.optBoolean("musicFolders")
+        val normalizeLufs = options.optInt("normalizeLufs")
+        val sourceUrl = options.optString("url") // the music link the user gave (download again)
         if (queued.canceled) return
         var before: Set<String>? = null // the folder before yt-dlp ran
+        val startedAt = System.currentTimeMillis()
         try {
             val dir = downloadDir()
             Queue.running(queued, ":source")
@@ -1213,7 +1266,7 @@ object Engine {
             History.add(App.appContext, title, finalFile, sourceUrl, true, track.artists, track.coverUrl)
         } catch (e: Exception) {
             Log.e("yoink", "music download failed", e)
-            if (queued.canceled) before?.let { removePartials(downloadDir(), it) }
+            if (queued.canceled) before?.let { removePartials(downloadDir(), it, startedAt) }
             Queue.fail(queued, errorLine(e))
             report(-1, "error: ${e.message}")
         }

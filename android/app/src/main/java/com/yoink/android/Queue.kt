@@ -2,16 +2,21 @@
 // Copyright (C) 2026 Ayoze Torres
 package com.yoink.android
 
+import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 // The live download queue shown in the Cola tab. A download gets its Item when
 // it's asked for (so ones waiting behind another show as queued), and the item
 // follows it: queued, running (with yt-dlp's percent, size, speed and ETA),
 // processing (merging, converting, normalizing, tagging), then done, failed or
-// canceled. The whole list is pushed to the Rust UI as JSON. Not persisted: it
-// reflects the current session.
+// canceled. The whole list is pushed to the Rust UI as JSON, and saved to the
+// app's files on every change of state (not on every progress tick): finished
+// items come back on the next launch, and ones it interrupted start again from
+// their spec (yt-dlp carries on from the partial file).
 object Queue {
     enum class State(val key: String) {
         QUEUED("queued"),
@@ -28,8 +33,8 @@ object Queue {
         val url: String,
         val audio: Boolean,
         val thumb: String,
-        // Starts the same download again (a new item); null when it can't be.
-        val retry: (() -> Unit)?,
+        // What Engine.rerun needs to run the same download again; null when it can't.
+        val spec: JSONObject?,
     ) {
         var state = State.QUEUED
         var percent = 0
@@ -42,13 +47,53 @@ object Queue {
         var canceled = false
     }
 
+    private const val FILE = "queue.json"
     private val items = ArrayList<Item>()
     private val nextId = AtomicInteger(1)
 
+    // Load the saved queue (called once at startup): finished items as they
+    // were, and the downloads the last run left unfinished queued again, in the
+    // order they were asked for.
+    fun init(ctx: Context) {
+        val resume = ArrayList<JSONObject>()
+        synchronized(this) {
+            try {
+                val f = File(ctx.filesDir, FILE)
+                if (!f.exists()) return@synchronized
+                val arr = JSONArray(f.readText())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val id = o.optString("id")
+                    id.removePrefix("q").toIntOrNull()?.let { n -> if (n >= nextId.get()) nextId.set(n + 1) }
+                    val spec = o.optJSONObject("spec")
+                    val state = State.entries.firstOrNull { it.key == o.optString("state") } ?: State.FAILED
+                    if (state.ordinal < State.DONE.ordinal) {
+                        // Newest first in the file; resumed oldest first below.
+                        if (spec != null) resume.add(0, spec)
+                        continue
+                    }
+                    items.add(
+                        Item(id, o.optString("title"), o.optString("url"), o.optBoolean("audio"), o.optString("thumb"), spec)
+                            .apply {
+                                this.state = state
+                                percent = if (state == State.DONE) 100 else o.optInt("percent")
+                                detail = o.optString("detail")
+                            },
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w("yoink", "queue: couldn't load", t)
+            }
+            push()
+        }
+        for (spec in resume) Engine.rerun(spec)
+        if (resume.isNotEmpty()) Log.i("yoink", "queue: resuming ${resume.size} download(s)")
+    }
+
     // Add a download at the front, waiting, and return its handle.
     @Synchronized
-    fun add(title: String, url: String, audio: Boolean, thumb: String, retry: (() -> Unit)?): Item {
-        val item = Item("q${nextId.getAndIncrement()}", title, url, audio, thumb, retry)
+    fun add(title: String, url: String, audio: Boolean, thumb: String, spec: JSONObject?): Item {
+        val item = Item("q${nextId.getAndIncrement()}", title, url, audio, thumb, spec)
         items.add(0, item)
         // Keep the list bounded, dropping the oldest finished ones first.
         while (items.size > 100) {
@@ -57,6 +102,7 @@ object Queue {
             items.removeAt(old)
         }
         push()
+        save()
         return item
     }
 
@@ -69,6 +115,7 @@ object Queue {
         item.state = State.RUNNING
         item.detail = detail
         push()
+        save()
     }
 
     // youtubedl-android's progress callback: its percent (negative while it
@@ -109,6 +156,7 @@ object Queue {
         item.eta = ""
         item.detail = detail
         push()
+        save()
     }
 
     // Mark a download finished (title becomes the saved file's name).
@@ -121,6 +169,7 @@ object Queue {
         item.eta = ""
         item.detail = ""
         push()
+        save()
     }
 
     // Mark a download failed with a message, or canceled if it was.
@@ -131,6 +180,7 @@ object Queue {
         item.speed = ""
         item.eta = ""
         push()
+        save()
     }
 
     // Stop a download: one still waiting never starts, a running one has its
@@ -143,6 +193,7 @@ object Queue {
             if (it.state == State.QUEUED) {
                 it.state = State.CANCELED
                 push()
+                save()
             }
             it
         }
@@ -161,9 +212,10 @@ object Queue {
             if (it.state != State.FAILED && it.state != State.CANCELED) return
             items.remove(it)
             push()
+            save()
             it
         }
-        item.retry?.invoke()
+        item.spec?.let { Engine.rerun(it) }
     }
 
     @Synchronized
@@ -172,17 +224,48 @@ object Queue {
         if (it.state.ordinal < State.DONE.ordinal) return // cancel it first
         items.remove(it)
         push()
+        save()
     }
 
     @Synchronized
     fun removeItem(item: Item) {
-        if (items.remove(item)) push()
+        if (items.remove(item)) {
+            push()
+            save()
+        }
     }
 
     // Clear every finished, failed and canceled download.
     @Synchronized
     fun clearFinished() {
-        if (items.removeAll { it.state.ordinal >= State.DONE.ordinal }) push()
+        if (items.removeAll { it.state.ordinal >= State.DONE.ordinal }) {
+            push()
+            save()
+        }
+    }
+
+    @Synchronized
+    private fun save() {
+        try {
+            val arr = JSONArray()
+            for (it in items) {
+                arr.put(
+                    JSONObject()
+                        .put("id", it.id)
+                        .put("title", it.title)
+                        .put("url", it.url)
+                        .put("audio", it.audio)
+                        .put("thumb", it.thumb)
+                        .put("state", it.state.key)
+                        .put("percent", it.percent)
+                        .put("detail", it.detail)
+                        .put("spec", it.spec ?: JSONObject.NULL),
+                )
+            }
+            File(App.appContext.filesDir, FILE).writeText(arr.toString())
+        } catch (t: Throwable) {
+            Log.w("yoink", "queue: couldn't save", t)
+        }
     }
 
     @Synchronized
@@ -201,7 +284,7 @@ object Queue {
                     .put("speed", it.speed)
                     .put("eta", it.eta)
                     .put("detail", it.detail)
-                    .put("retry", it.retry != null),
+                    .put("retry", it.spec != null),
             )
         }
         try {
