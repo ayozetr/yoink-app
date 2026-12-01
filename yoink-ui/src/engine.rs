@@ -7,6 +7,17 @@
 //! axum/`yoink-core` backend (REST/WebSocket); Android backs it with
 //! youtubedl-android driven over JNI. Neither implementation lives here.
 
+/// One music-catalogue match offered in the manual tag panel. Empty strings mean
+/// "unknown"; `cover_url` is an http(s) image the UI loads like a thumbnail.
+#[derive(Clone, Default)]
+pub struct TagResult {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub year: String,
+    pub cover_url: String,
+}
+
 /// One finished download, shown in the Historial tab. The platform persists
 /// these; the UI lists, filters and acts on them through the engine by `id`.
 #[derive(Clone, Default)]
@@ -312,6 +323,20 @@ pub trait DownloadEngine {
     fn history_share(&self, _id: &str) {}
     /// Remove one entry from the history (the file stays where it is).
     fn history_remove(&self, _id: &str) {}
+
+    /// Search the music catalogue for a history entry's audio file (manual
+    /// re-tag). `query` is the user's text ("Artist - Title"), or empty to guess
+    /// from the filename. Candidates arrive via [`Self::take_tag_candidates`].
+    /// Android only.
+    fn tag_search(&self, _id: &str, _query: &str) {}
+    /// Catalogue candidates that finished since the last frame, if any.
+    fn take_tag_candidates(&self) -> Option<Vec<TagResult>> {
+        None
+    }
+    /// Apply chosen/edited tags to a history entry's file (`fields` is the JSON
+    /// `{title,artist,album,year,cover_url}`): write tags + cover, relocate into
+    /// Artist/Album if that's on, and update the entry. Android only.
+    fn tag_apply(&self, _id: &str, _fields: &str) {}
     /// Empty the history (the files stay where they are).
     fn history_clear(&self) {}
     /// Load a card's thumbnail: `key` is "h:" plus a history entry's id or "q:"

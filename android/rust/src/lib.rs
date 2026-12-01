@@ -14,8 +14,8 @@ use jni::{JNIEnv, JavaVM};
 use std::sync::{Mutex, OnceLock};
 use yoink_ui::text::plain_letters;
 use yoink_ui::{
-    theme, DownloadEngine, DownloadRequest, HistoryEntry, QueueItem, QueueState, VideoInfo,
-    YoinkApp,
+    theme, DownloadEngine, DownloadRequest, HistoryEntry, QueueItem, QueueState, TagResult,
+    VideoInfo, YoinkApp,
 };
 
 /// Cached JVM and a global ref to the Kotlin `Engine` class, captured in
@@ -37,6 +37,9 @@ static SHARED_URL: Mutex<Option<String>> = Mutex::new(None);
 /// A URL auto-detected on the clipboard (opt-in), a soft suggestion the UI uses
 /// only when the Inicio bar is empty. Separate from SHARED_URL (a share jumps).
 static CLIPBOARD_URL: Mutex<Option<String>> = Mutex::new(None);
+/// Catalogue candidates for the manual tag panel, searched off-thread in Rust
+/// (yoink-tag) and consumed once by the UI on its next frame.
+static TAG_CANDIDATES: Mutex<Option<Vec<TagResult>>> = Mutex::new(None);
 /// The egui context, cached at startup so a share that arrives while the app is
 /// idle in the foreground can wake the UI (`request_repaint`) to consume it.
 static CTX: OnceLock<egui::Context> = OnceLock::new();
@@ -167,6 +170,43 @@ impl DownloadEngine for JniEngine {
     }
     fn take_clipboard(&self) -> Option<String> {
         CLIPBOARD_URL.lock().ok().and_then(|mut g| g.take())
+    }
+    fn tag_search(&self, _id: &str, query: &str) {
+        // The catalogue search needs only artist/title (not the file), so run it
+        // here in Rust off-thread; the UI pulls the result via take_tag_candidates.
+        let query = query.trim().to_string();
+        std::thread::spawn(move || {
+            let (artist, title) = match query.split_once(" - ") {
+                Some((a, t)) => (a.trim().to_string(), t.trim().to_string()),
+                None => (String::new(), query),
+            };
+            let cands = block_on(yoink_tag::search_catalogue("auto", &artist, &title))
+                .unwrap_or_default();
+            let results: Vec<TagResult> = cands
+                .into_iter()
+                .map(|c| TagResult {
+                    title: c.title,
+                    artist: c.artist,
+                    album: c.album.unwrap_or_default(),
+                    year: c.year.unwrap_or_default(),
+                    cover_url: c.cover_url.unwrap_or_default(),
+                })
+                .collect();
+            if let Ok(mut g) = TAG_CANDIDATES.lock() {
+                *g = Some(results);
+            }
+            if let Some(ctx) = CTX.get() {
+                ctx.request_repaint();
+            }
+        });
+    }
+    fn take_tag_candidates(&self) -> Option<Vec<TagResult>> {
+        TAG_CANDIDATES.lock().ok().and_then(|mut g| g.take())
+    }
+    fn tag_apply(&self, id: &str, fields: &str) {
+        // Kotlin resolves the entry's file path, applies the tags (nativeTagWith)
+        // and updates the history. Payload: "id\u1Ftitle\u1Fartist\u1Falbum\u1Fyear\u1Fcover".
+        call_engine_string(&format!("{id}\u{1f}{fields}"), "tagApply");
     }
     fn set_notification_strings(&self, blob: &str) {
         call_engine_string(blob, "setNotificationStrings");

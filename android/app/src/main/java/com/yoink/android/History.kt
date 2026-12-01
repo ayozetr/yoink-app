@@ -119,6 +119,28 @@ object History {
     @Synchronized
     fun find(id: String): Entry? = entries.firstOrNull { it.id == id }
 
+    // Replace an entry's tags after a manual re-tag: the file may have moved
+    // (music folders) and its title/artist/cover changed. Keeps everything else.
+    @Synchronized
+    fun retag(ctx: Context, id: String, newPath: String, title: String, artist: String, cover: String) {
+        val i = entries.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val e = entries[i]
+        entries[i] = Entry(
+            id = e.id,
+            title = title.ifEmpty { e.title },
+            uploader = artist.ifEmpty { e.uploader },
+            url = e.url,
+            path = newPath.ifEmpty { e.path },
+            audio = e.audio,
+            thumb = cover.ifEmpty { e.thumb },
+            time = e.time,
+            legacyWhen = e.legacyWhen,
+        )
+        save(ctx)
+        push()
+    }
+
     // Open the entry's file in the app the system picks for its type. The file
     // goes through the media store (a content:// link other apps may read), which
     // also makes it show up in the gallery / music apps.

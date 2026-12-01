@@ -41,6 +41,7 @@ pub fn img(name: &str, size: f32, color: Color32) -> Image<'static> {
         "chevron-right" => svg!("chevron-right"),
         "chevron-up" => svg!("chevron-up"),
         "chevron-down" => svg!("chevron-down"),
+        "tag" => svg!("tag"),
         _ => svg!("circle-help"),
     };
     Image::from_bytes(uri, bytes)

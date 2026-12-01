@@ -10,7 +10,24 @@
 //! matching the agreed mockup. The real data wiring (history, queue, settings
 //! persistence) lands on top of this as the engine grows.
 
-use crate::engine::{DownloadEngine, DownloadRequest, SearchHit, VideoInfo};
+use crate::engine::{DownloadEngine, DownloadRequest, SearchHit, TagResult, VideoInfo};
+
+/// The manual tag panel's state (Android): a history audio entry being re-tagged
+/// from the catalogue, with the search box, the candidates, and the editable
+/// fields the chosen candidate prefills.
+struct TagPanel {
+    id: String,
+    title: String,
+    query: String,
+    searched: bool,
+    candidates: Vec<TagResult>,
+    selected: Option<usize>,
+    f_title: String,
+    f_artist: String,
+    f_album: String,
+    f_year: String,
+    cover_url: String,
+}
 use crate::i18n::{tl, Lang};
 use egui::{Color32, FontFamily, RichText, Sense};
 use std::time::Duration;
@@ -169,6 +186,8 @@ pub struct YoinkApp {
     /// When the history-clear trash was first tapped (two-tap confirm, like the
     /// Cola): a second tap within a few seconds clears, else it disarms.
     hist_clear_armed_at: Option<f64>,
+    /// The manual tag panel for a history audio entry, when open (Android).
+    tag_panel: Option<TagPanel>,
     card_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
     thumbs_asked: std::collections::HashSet<String>,
     /// When the queue's "clear finished" trash was first tapped: the next tap
@@ -275,6 +294,7 @@ impl Default for YoinkApp {
             hist_filter: 0,
             hist_open: None,
             hist_clear_armed_at: None,
+            tag_panel: None,
             clear_armed_at: None,
             show_advanced: false,
             trim_start_str: String::new(),
@@ -450,6 +470,13 @@ impl YoinkApp {
                 self.tab = Tab::Inicio;
             }
         }
+        // Catalogue candidates for the open tag panel.
+        if let Some(cands) = engine.take_tag_candidates() {
+            if let Some(p) = self.tag_panel.as_mut() {
+                p.candidates = cands;
+                p.searched = true;
+            }
+        }
         // The System theme follows the system's dark mode as it changes.
         if self.theme_mode == ThemeMode::System {
             let dark = engine.system_dark().unwrap_or(true);
@@ -615,6 +642,10 @@ impl YoinkApp {
                     });
                 }
             });
+            // Tapping a nav destination leaves the tag panel (like a back).
+            if next != self.tab {
+                self.tag_panel = None;
+            }
             self.tab = next;
             ui.add_space(6.0 + pad_bottom);
         });
@@ -658,6 +689,8 @@ impl YoinkApp {
                                 self.legal_view(ui, title_key, body);
                             } else if self.browse.is_some() {
                                 self.folder_browser(ui, engine);
+                            } else if self.tag_panel.is_some() {
+                                self.tag_view(ui, engine);
                             } else {
                                 match self.tab {
                                     Tab::Inicio => self.inicio(ui, engine),
@@ -687,7 +720,7 @@ impl YoinkApp {
         // has a real delta) and switch on a quick, mostly-horizontal drag past a
         // threshold; taps, vertical scrolls and slow drags are ignored. Disabled
         // while the folder browser or the legal reader is open.
-        if self.browse.is_none() && self.legal.is_none() {
+        if self.browse.is_none() && self.legal.is_none() && self.tag_panel.is_none() {
             let mut start_pos = None;
             let mut end_pos = None;
             let time = ui.input(|i| {
@@ -960,8 +993,7 @@ impl YoinkApp {
                         .as_ref()
                         .map_or((false, false), |i| (i.has_subs, i.has_chapters));
                     if has_subs || has_chapters {
-                        ui.add_space(4.0);
-                        ui.separator();
+                        ui.add_space(6.0);
                     }
                     if has_subs {
                         toggle_row(ui, tl(self.lang, "field.subs"), &mut self.embed_subs);
@@ -992,8 +1024,7 @@ impl YoinkApp {
             // Trim to a time window (Android only; yt-dlp --download-sections).
             // Both blank = whole file, so it never touches a normal download.
             if cfg!(target_os = "android") {
-                ui.add_space(4.0);
-                ui.separator();
+                ui.add_space(6.0);
                 let end_hint = tl(self.lang, "field.trim_end_hint");
                 // A plain left-to-right row (label, start, –, end) so the fields
                 // read in order; `row` is right-to-left and would reverse them.
@@ -1760,6 +1791,7 @@ impl YoinkApp {
         };
         let mut last_group = None;
         let mut redownload = None;
+        let mut open_tag: Option<(String, String, String)> = None;
         for e in shown {
             let g = group(e.days_ago);
             if last_group != Some(g) {
@@ -1848,7 +1880,11 @@ impl YoinkApp {
                     });
                     if open {
                         ui.add_space(8.0);
-                        ui.columns(4, |cols| {
+                        // Audio entries get a 5th action: re-run the catalogue
+                        // auto-tag (the download-time one is silent and only fires
+                        // on a music match, so this is the manual retry).
+                        let ncols = if e.audio { 5 } else { 4 };
+                        ui.columns(ncols, |cols| {
                             let act = |ui: &mut egui::Ui, icon: &str, text: &str, enabled: bool| {
                                 ui.vertical_centered(|ui| {
                                     let color = if enabled { pal.fg } else { pal.line };
@@ -1873,7 +1909,10 @@ impl YoinkApp {
                             if act(&mut cols[2], "redownload", tl(self.lang, "m.hist.again"), !e.url.is_empty()) {
                                 redownload = Some(e.url.clone());
                             }
-                            if act(&mut cols[3], "trash", tl(self.lang, "cola.remove"), true) {
+                            if e.audio && act(&mut cols[3], "tag", tl(self.lang, "hist.autotag"), e.file_exists) {
+                                open_tag = Some((e.id.clone(), e.title.clone(), e.uploader.clone()));
+                            }
+                            if act(&mut cols[ncols - 1], "trash", tl(self.lang, "cola.remove"), true) {
                                 engine.history_remove(&e.id);
                             }
                         });
@@ -1888,6 +1927,171 @@ impl YoinkApp {
         if let Some(url) = redownload {
             self.open_shared_url(url);
             self.hist_open = None;
+        }
+        if let Some((id, title, artist)) = open_tag {
+            // Prefill the manual search with "Artist - Title" when we know the
+            // artist, else just the title; the catalogue lookup starts at once.
+            let query = if artist.is_empty() { title.clone() } else { format!("{artist} - {title}") };
+            engine.tag_search(&id, &query);
+            self.tag_panel = Some(TagPanel {
+                id,
+                title,
+                query,
+                searched: false,
+                candidates: Vec::new(),
+                selected: None,
+                f_title: String::new(),
+                f_artist: String::new(),
+                f_album: String::new(),
+                f_year: String::new(),
+                cover_url: String::new(),
+            });
+            self.hist_open = None;
+        }
+    }
+
+    // ---- Manual tag panel (Android) ---------------------------------------
+
+    /// The interactive re-tag panel for a history audio entry: a manual search,
+    /// a list of catalogue candidates (cover + artist/title/album/year), and the
+    /// chosen candidate's editable fields, applied to the file on "Aplicar".
+    fn tag_view(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        // Pick up any covers that finished loading (requested below, by URL key).
+        self.take_card_thumbs(ui, engine);
+        let pal = crate::theme::palette(self.dark);
+        let mut panel = match self.tag_panel.take() {
+            Some(p) => p,
+            None => return,
+        };
+        let mut close = false;
+
+        // Header: back + title + the entry it's tagging.
+        ui.horizontal(|ui| {
+            if ui
+                .add(egui::Button::image(crate::icons::img("chevron-right", 18.0, pal.fg)).frame(false))
+                .clicked()
+            {
+                close = true;
+            }
+            ui.label(RichText::new(tl(self.lang, "tag.title")).size(20.0).strong().color(pal.fg));
+        });
+        ui.label(RichText::new(&panel.title).size(13.0).color(pal.fg_dim));
+        ui.add_space(12.0);
+
+        // Manual search (prefilled with the guessed artist/title).
+        ui.horizontal(|ui| {
+            let te = ui.add_sized(
+                [ui.available_width() - 52.0, 42.0],
+                egui::TextEdit::singleline(&mut panel.query)
+                    .hint_text(tl(self.lang, "tag.search_hint"))
+                    .margin(egui::Margin::symmetric(10, 0)),
+            );
+            let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let go = ui
+                .add_sized([44.0, 42.0], egui::Button::image(crate::icons::img("search", 18.0, pal.fg)))
+                .clicked();
+            if go || enter {
+                engine.tag_search(&panel.id, panel.query.trim());
+                panel.candidates.clear();
+                panel.searched = false;
+                panel.selected = None;
+            }
+        });
+        ui.add_space(12.0);
+
+        // Candidates.
+        if panel.candidates.is_empty() {
+            let key = if panel.searched { "tag.none" } else { "tag.searching" };
+            ui.add_space(8.0);
+            ui.label(RichText::new(tl(self.lang, key)).size(13.0).color(pal.fg_dim));
+        } else {
+            for i in 0..panel.candidates.len() {
+                let c = panel.candidates[i].clone();
+                let selected = panel.selected == Some(i);
+                if !c.cover_url.is_empty() && self.thumbs_asked.insert(c.cover_url.clone()) {
+                    engine.request_thumb(&c.cover_url);
+                }
+                let resp = egui::Frame::new()
+                    .fill(if selected { pal.surface_hi } else { pal.surface })
+                    .stroke(egui::Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { pal.accent } else { pal.line }))
+                    .corner_radius(egui::CornerRadius::same(10))
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.style_mut().interaction.selectable_labels = false;
+                        ui.horizontal(|ui| {
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), Sense::hover());
+                            let radius = egui::CornerRadius::same(6);
+                            if let Some(tex) = self.card_thumbs.get(&c.cover_url) {
+                                paint_cover(ui, tex, rect, radius);
+                            } else {
+                                ui.painter().rect_filled(rect, radius, pal.surface_hi);
+                                crate::icons::img("music", 18.0, pal.fg_dim).paint_at(
+                                    ui,
+                                    egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0)),
+                                );
+                            }
+                            ui.add_space(10.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&c.title).size(14.0).color(pal.fg));
+                                let mut sub = c.artist.clone();
+                                if !c.album.is_empty() {
+                                    sub = if sub.is_empty() { c.album.clone() } else { format!("{sub} · {}", c.album) };
+                                }
+                                if !c.year.is_empty() {
+                                    sub = if sub.is_empty() { c.year.clone() } else { format!("{sub} · {}", c.year) };
+                                }
+                                ui.label(RichText::new(sub).size(12.0).color(pal.fg_dim));
+                            });
+                        });
+                    })
+                    .response;
+                if ui.interact(resp.rect, resp.id.with(("tagc", i)), Sense::click()).clicked() {
+                    panel.selected = Some(i);
+                    panel.f_title = c.title.clone();
+                    panel.f_artist = c.artist.clone();
+                    panel.f_album = c.album.clone();
+                    panel.f_year = c.year.clone();
+                    panel.cover_url = c.cover_url.clone();
+                }
+                ui.add_space(8.0);
+            }
+        }
+
+        // Editable fields + apply, once a candidate is chosen.
+        if panel.selected.is_some() {
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(8.0);
+            tag_field(ui, &pal, tl(self.lang, "tag.f_title"), &mut panel.f_title);
+            tag_field(ui, &pal, tl(self.lang, "tag.f_artist"), &mut panel.f_artist);
+            tag_field(ui, &pal, tl(self.lang, "tag.f_album"), &mut panel.f_album);
+            tag_field(ui, &pal, tl(self.lang, "tag.f_year"), &mut panel.f_year);
+            ui.add_space(10.0);
+            if ui
+                .add_sized(
+                    [ui.available_width(), 44.0],
+                    egui::Button::new(RichText::new(tl(self.lang, "tag.apply")).color(Color32::WHITE).strong())
+                        .fill(pal.accent),
+                )
+                .clicked()
+            {
+                let fields = [
+                    panel.f_title.trim(),
+                    panel.f_artist.trim(),
+                    panel.f_album.trim(),
+                    panel.f_year.trim(),
+                    panel.cover_url.as_str(),
+                ]
+                .join("\u{1f}");
+                engine.tag_apply(&panel.id, &fields);
+                close = true;
+            }
+        }
+        ui.add_space(12.0);
+
+        if !close {
+            self.tag_panel = Some(panel);
         }
     }
 
@@ -2582,6 +2786,17 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 
 /// Paint `tex` into `rect` like CSS `object-fit: cover`: scaled to fill, the
 /// longer side cropped evenly, with rounded corners.
+/// A labeled single-line text field for the tag panel (label above the input).
+fn tag_field(ui: &mut egui::Ui, pal: &crate::theme::Palette, label: &str, value: &mut String) {
+    ui.label(RichText::new(label).size(12.0).color(pal.fg_dim));
+    ui.add_space(3.0);
+    ui.add_sized(
+        [ui.available_width(), 38.0],
+        egui::TextEdit::singleline(value).margin(egui::Margin::symmetric(10, 0)),
+    );
+    ui.add_space(8.0);
+}
+
 fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: egui::Rect, radius: egui::CornerRadius) {
     let t = tex.size_vec2();
     let (box_aspect, img_aspect) = (rect.width() / rect.height(), t.x / t.y.max(1.0));

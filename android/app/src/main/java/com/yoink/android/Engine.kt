@@ -673,11 +673,50 @@ object Engine {
     @JvmStatic
     fun historyClear(@Suppress("UNUSED_PARAMETER") ignored: String) = History.clear(App.appContext)
 
+    // Called from Rust (the manual tag panel's "Aplicar"): payload is
+    // "id\u1Ftitle\u1Fartist\u1Falbum\u1Fyear\u1Fcover". Applies the chosen tags +
+    // cover to the entry's file (reusing nativeTagWith, which also fetches lyrics
+    // and relocates into Artist/Album when that's on), then updates the history.
+    @JvmStatic
+    fun tagApply(data: String) {
+        val f = data.split('\u001f')
+        val id = f.getOrNull(0) ?: return
+        val title = f.getOrNull(1).orEmpty()
+        val artist = f.getOrNull(2).orEmpty()
+        val album = f.getOrNull(3).orEmpty()
+        val year = f.getOrNull(4).orEmpty()
+        val cover = f.getOrNull(5).orEmpty()
+        val entry = History.find(id) ?: return
+        if (entry.path.isEmpty()) return
+        io.execute {
+            try {
+                // Honour the same lyrics / music-folders prefs as a download.
+                val blob = App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                    .getString("prefs", "").orEmpty()
+                val p = blob.split('\u001f')
+                val musicFolders = p.getOrNull(9) == "1"
+                val lyrics = p.getOrNull(10) == "1"
+                val newPath = nativeTagWith(
+                    entry.path, title, artist, album, year, "", cover, lyrics, musicFolders,
+                    downloadDir().absolutePath,
+                )
+                val finalPath = newPath.ifEmpty { entry.path }
+                scanMedia(File(finalPath))
+                History.retag(App.appContext, id, finalPath, title, artist, cover)
+                report(0, "etiquetado: $artist - $title")
+            } catch (t: Throwable) {
+                Log.w("yoink", "tagApply failed", t)
+            }
+        }
+    }
+
     // Called from Rust when a card without its thumbnail scrolls into view: "h:"
     // plus a history entry's id, or "q:" plus a queue item's.
     @JvmStatic
     fun historyThumb(id: String) {
         val thumb = when {
+            // The tag panel keys covers by their URL directly.
+            id.startsWith("http") -> id
             id.startsWith("h:") -> History.find(id.removePrefix("h:"))?.thumb
             id.startsWith("q:") -> Queue.find(id.removePrefix("q:"))?.thumb
             else -> null
