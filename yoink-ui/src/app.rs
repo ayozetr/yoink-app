@@ -106,6 +106,9 @@ pub struct YoinkApp {
     /// Android backs it with a channel + POST_NOTIFICATIONS; other platforms
     /// ignore it. Kotlin persists the same flag, so no startup push is needed.
     pub notifications: bool,
+    /// The language the platform's notification strings were last pushed in, so
+    /// they're re-pushed on startup and whenever the UI language changes.
+    notif_lang: Option<Lang>,
     /// Mint a YouTube PO token in a WebView to clear the "confirm you're not a
     /// bot" wall (Android only; opt-in, like the desktop's auto mode). The engine
     /// decides whether to act on it.
@@ -212,6 +215,7 @@ impl Default for YoinkApp {
             fetch_lyrics: true,
             check_updates: true,
             notifications: true,
+            notif_lang: None,
             po_token: false,
             screen_h: 0.0,
             safe_top: 0.0,
@@ -400,6 +404,23 @@ impl YoinkApp {
 
         // Check for a newer release once per launch (when enabled); the result
         // shows up as a banner on Inicio.
+        // Push the notification strings in the UI's language, so a system
+        // notification reads in the user's language (re-pushed on a change).
+        if self.notif_lang != Some(self.lang) {
+            self.notif_lang = Some(self.lang);
+            let blob = [
+                tl(self.lang, "notif.download_done"),
+                tl(self.lang, "notif.download_failed"),
+                tl(self.lang, "notif.update_title"),
+                tl(self.lang, "notif.update_body"),
+            ]
+            .join("\u{1f}");
+            engine.set_notification_strings(&blob);
+        }
+        // Tapping the "new version" notification jumps to the Inicio banner.
+        if engine.take_show_update() {
+            self.tab = Tab::Inicio;
+        }
         if self.check_updates && !self.update_checked {
             self.update_checked = true;
             engine.check_update();

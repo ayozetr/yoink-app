@@ -102,6 +102,11 @@ object Engine {
     @JvmStatic
     external fun nativeVerifyApk(path: String, signature: String): Boolean
 
+    // Asks the Rust UI to surface the in-app update (from tapping the "new
+    // version" notification): it jumps to the Inicio update banner.
+    @JvmStatic
+    external fun nativeShowUpdate()
+
     // Hands the Rust UI live-search results as a JSON array of {title,url,subtitle}.
     @JvmStatic
     external fun nativeSearchResults(json: String)
@@ -810,6 +815,13 @@ object Engine {
         if (on) MainActivity.requestNotificationPermission()
     }
 
+    // Called from Rust (startup + language change): the localized notification
+    // strings in the UI's language, so a notification reads in the user's tongue.
+    @JvmStatic
+    fun setNotificationStrings(blob: String) {
+        Notifications.setStrings(blob)
+    }
+
     // Download the update APK to the cache dir (https only, size-capped).
     private fun downloadApk(url: String): File? {
         if (!url.startsWith("https://")) return null
@@ -1275,7 +1287,12 @@ object Engine {
                 History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
             } catch (e: Exception) {
                 Log.e("yoink", "download failed", e)
-                if (queued.canceled) before?.let { removePartials(downloadDir(), it, startedAt) }
+                if (queued.canceled) {
+                    before?.let { removePartials(downloadDir(), it, startedAt) }
+                } else {
+                    // A real failure (not a user cancel) is worth a notification.
+                    Notifications.downloadFailed(App.appContext, queued.title.ifEmpty { url })
+                }
                 Queue.fail(queued, errorLine(e))
                 report(-1, "error: ${e.message}")
             }

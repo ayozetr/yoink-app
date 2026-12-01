@@ -65,6 +65,9 @@ static UPDATE_INFO: Mutex<Option<String>> = Mutex::new(None);
 /// check runs, "uptodate" when none was found, "available" when one was. `None`
 /// before any check.
 static UPDATE_STATUS: Mutex<Option<String>> = Mutex::new(None);
+/// Set when the user taps the "new version" notification, so the UI jumps to the
+/// in-app update (the Inicio banner). Read once by the UI.
+static SHOW_UPDATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Live-search results pushed from Kotlin as a JSON array of {title,url,subtitle},
 /// read once by the UI. `None` when no fresh results are pending.
 static SEARCH_RESULTS: Mutex<Option<String>> = Mutex::new(None);
@@ -152,6 +155,12 @@ impl DownloadEngine for JniEngine {
     }
     fn set_notifications(&self, on: bool) {
         call_engine_string(if on { "1" } else { "0" }, "setNotifications");
+    }
+    fn set_notification_strings(&self, blob: &str) {
+        call_engine_string(blob, "setNotificationStrings");
+    }
+    fn take_show_update(&self) -> bool {
+        SHOW_UPDATE.swap(false, std::sync::atomic::Ordering::Relaxed)
     }
     fn search(&self, query: &str, source: &str) {
         call_engine_string(&format!("{source}\u{1f}{query}"), "search");
@@ -1148,6 +1157,19 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeCheckUpdate<'l>(
     env.new_string(info)
         .map(JString::into_raw)
         .unwrap_or(std::ptr::null_mut())
+}
+
+/// Called from Kotlin when the "new version" notification is tapped: ask the UI
+/// to surface the in-app update (jump to the Inicio banner).
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeShowUpdate<'l>(
+    _env: JNIEnv<'l>,
+    _class: JClass<'l>,
+) {
+    SHOW_UPDATE.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
 }
 
 /// Called from Kotlin before installing a downloaded update APK: verify its

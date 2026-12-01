@@ -29,6 +29,15 @@ class MainActivity : NativeActivity() {
         // A share that cold-starts the app: the native UI isn't up yet, so the
         // URL is stashed on the Rust side and the first frame picks it up.
         handleShare(intent)
+        handleShowUpdate(intent)
+    }
+
+    // A tap on the "new version" notification carries this extra: ask the UI to
+    // jump to the in-app update (the Inicio banner).
+    private fun handleShowUpdate(intent: Intent?) {
+        if (intent?.getBooleanExtra(Notifications.EXTRA_SHOW_UPDATE, false) == true) {
+            Engine.nativeShowUpdate()
+        }
     }
 
     // Downloads land in the shared Download/Yoink folder, which on Android 11+
@@ -124,6 +133,7 @@ class MainActivity : NativeActivity() {
         // A share while Yoink is already running; resuming the activity drives a
         // repaint, so the UI consumes the stashed URL on the next frame.
         handleShare(intent)
+        handleShowUpdate(intent)
     }
 
     private fun handleShare(intent: Intent?) {

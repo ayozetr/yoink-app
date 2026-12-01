@@ -226,6 +226,19 @@ pub trait DownloadEngine {
     /// the toggle changes. Default: no-op (that platform doesn't notify here).
     fn set_notifications(&self, _on: bool) {}
 
+    /// Push the localized notification strings to the platform, so a system
+    /// notification reads in the UI's current language. The `blob` is a
+    /// U+001F-joined list in a fixed order (download done/failed, update
+    /// title/body, …). The UI calls it at startup and on a language change.
+    /// Default: no-op.
+    fn set_notification_strings(&self, _blob: &str) {}
+
+    /// Consume a request (from tapping the "new version" notification) to show
+    /// the in-app update. Returns true once when pending. Default: never.
+    fn take_show_update(&self) -> bool {
+        false
+    }
+
     /// Run a live search for `query` on `source` ("youtube"/"soundcloud"); results
     /// arrive via `take_search`. Default: no-op.
     fn search(&self, _query: &str, _source: &str) {}
