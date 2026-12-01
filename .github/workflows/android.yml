@@ -43,8 +43,10 @@ jobs:
       # holds most of the app's screen logic. The Android JNI crate (android/rust)
       # is compiled for real by the APK build below (via build_rust.sh), which
       # catches its errors along with the Kotlin and the resources.
+      # yoink-ui's Cargo.lock is gitignored (it's always built as a dependency),
+      # so resolve fresh rather than passing --locked.
       - name: Clippy (yoink-ui, deny warnings)
-        run: cargo clippy --manifest-path yoink-ui/Cargo.toml --all-targets --locked -- -D warnings
+        run: cargo clippy --manifest-path yoink-ui/Cargo.toml --all-targets -- -D warnings
       - name: Build debug APKs
         working-directory: android
         env:
