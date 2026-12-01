@@ -49,6 +49,8 @@ class App : Application() {
         NewYearReceiver.scheduleAll(this)
         Thread {
             try {
+                // Sweep any per-download temp dirs a previous crash/kill orphaned.
+                Engine.cleanupTempDirs()
                 YoutubeDL.getInstance().init(this)
                 FFmpeg.getInstance().init(this)
                 // The yt-dlp bundled in the AAR is outdated vs YouTube, so pull a

@@ -30,7 +30,13 @@ object Engine {
     @Volatile
     var ready = false
 
+    // Control tasks (yt-dlp update, the self-update download/install).
     private val io = Executors.newSingleThreadExecutor()
+    // Actual downloads run on a small pool, so a queue (or a playlist/album)
+    // downloads a few at a time instead of strictly one after another. Each
+    // download writes into its own temp subdir (see downloadLink), so the files
+    // of concurrent downloads never get mixed up.
+    private val downloads = Executors.newFixedThreadPool(2)
     // Metadata lookups run off their own thread so analyzing a link never queues
     // behind an in-flight download.
     private val meta = Executors.newSingleThreadExecutor()
@@ -428,24 +434,6 @@ object Engine {
     private fun isHttpUrl(s: String): Boolean =
         s.startsWith("http://") || s.startsWith("https://")
 
-    // The folder's current filenames, snapshotted before a download so the file
-    // that lands can be identified by diff.
-    // After a canceled download: delete the partial files it left (yt-dlp's
-    // .part / .ytdl / fragment files that are new since it started, or that it
-    // went on writing: a download resumed after a restart carries on an old one).
-    private fun removePartials(dir: File, before: Set<String>, startedAt: Long) {
-        for (f in dir.listFiles().orEmpty()) {
-            val n = f.name
-            val partial = n.endsWith(".part") || n.endsWith(".ytdl") || n.contains(".part-Frag") ||
-                n.contains(".temp.")
-            val ours = n !in before || f.lastModified() >= startedAt
-            if (f.isFile && partial && ours && f.delete()) Log.i("yoink", "removed partial $n")
-        }
-    }
-
-    private fun fileNames(dir: File): HashSet<String> =
-        dir.listFiles()?.filter { it.isFile }?.mapTo(HashSet()) { it.name } ?: hashSetOf()
-
     // The file a download produced: the largest file in `dir` that wasn't in
     // `before` (bigger than any subtitle/thumbnail sidecar), or null if nothing
     // new appeared (e.g. the file already existed and yt-dlp skipped it). This
@@ -455,6 +443,32 @@ object Engine {
     // relocating "the newest" would clobber an unrelated pre-existing file.
     private fun producedFile(dir: File, before: Set<String>): File? =
         dir.listFiles()?.filter { it.isFile && it.name !in before }?.maxByOrNull { it.length() }
+
+    // Delete any per-download temp subdirs left behind by a crash or force-stop
+    // (normally each download's own finally block removes its own). Called once
+    // at startup.
+    fun cleanupTempDirs() {
+        try {
+            downloadDir().listFiles()
+                ?.filter { it.isDirectory && it.name.startsWith(".yoink_tmp_") }
+                ?.forEach { it.deleteRecursively() }
+        } catch (_: Throwable) {
+        }
+    }
+
+    // Move a just-downloaded file out of its temp subdir into the download folder,
+    // replacing any same-named file there. A rename within the same folder is
+    // instant; the copy is only a cross-filesystem fallback that shouldn't happen.
+    private fun moveIntoDownloads(file: File, dir: File): File {
+        val dest = File(dir, file.name)
+        if (dest.absolutePath == file.absolutePath) return dest
+        if (dest.exists()) dest.delete()
+        if (!file.renameTo(dest)) {
+            file.copyTo(dest, overwrite = true)
+            file.delete()
+        }
+        return dest
+    }
 
     // Called from Rust (the in-app folder browser's "Use this folder"): persist
     // the chosen folder and tell the UI about it.
@@ -1137,7 +1151,7 @@ object Engine {
                     spec.optLong("durationMs"), spec.optString("cover"),
                 )
                 val item = trackItem(t, spec)
-                io.execute { downloadMusicTrack(t, spec, item) }
+                downloads.execute { downloadMusicTrack(t, spec, item) }
             }
         }
     }
@@ -1157,7 +1171,7 @@ object Engine {
         return Queue.add("${t.artists} - ${t.title}", spec.optString("url"), true, t.coverUrl, spec)
     }
 
-    // Queue a link download and run it on the io worker, in turn.
+    // Queue a link download and run it on the download pool (a few at a time).
     private fun enqueueLink(spec: JSONObject) {
         val url = spec.optString("url")
         val audioOnly = spec.optBoolean("audioOnly")
@@ -1165,7 +1179,7 @@ object Engine {
         val thumb = spec.optString("thumb").ifEmpty { infoCache[url]?.thumb.orEmpty() }
         // The queue item exists from now, waiting behind any download before it.
         val queued = Queue.add(title0.ifEmpty { url }, url, audioOnly, thumb, spec)
-        io.execute {
+        downloads.execute {
             if (queued.canceled) return@execute
             // Only real http(s) links: the URL becomes yt-dlp's first argv entry,
             // so a value starting with "-" (e.g. "--exec=…", "-o …") would be
@@ -1203,7 +1217,7 @@ object Engine {
                 val items = m.tracks.reversed().map { t -> t to trackItem(t, spec) }.reversed()
                 for ((t, item) in items) {
                     if (item.canceled) continue
-                    downloadMusicTrack(t, spec, item)
+                    downloads.execute { downloadMusicTrack(t, spec, item) }
                 }
                 pendingMusic = null
                 return@execute
@@ -1242,12 +1256,14 @@ object Engine {
         val uploader = spec.optString("uploader").ifEmpty { infoCache[url]?.uploader.orEmpty() }
         val thumb = spec.optString("thumb").ifEmpty { infoCache[url]?.thumb.orEmpty() }
         Queue.running(queued)
-        var before: Set<String>? = null // the folder before yt-dlp ran
-        val startedAt = System.currentTimeMillis()
+        val dir = downloadDir()
+        // Each download writes into its own temp subdir, so concurrent downloads
+        // can't pick up each other's files; the result is moved out afterwards.
+        val tmp = File(dir, ".yoink_tmp_${queued.id}")
         try {
-            val dir = downloadDir()
+            tmp.mkdirs()
             val req = YoutubeDLRequest(url)
-            req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
+            req.addOption("-o", tmp.absolutePath + "/%(title)s.%(ext)s")
             // Resilience: let yt-dlp retry the download and its fragments on a
             // network blip instead of failing the item.
             req.addOption("--retries", "10")
@@ -1289,14 +1305,13 @@ object Engine {
                 else "video $quality $container subs=$embedSubs chapters=$embedChapters",
             )
             report(0, "iniciando: $url")
-            // Snapshot the folder so we can pick exactly the file that lands.
-            before = fileNames(dir)
             YoutubeDL.getInstance().execute(req, queued.id) { progress, _, line ->
                 Queue.progress(queued, progress, line)
                 report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
             }
             report(100, "completado → ${dir.absolutePath}")
-            val newest = producedFile(dir, before)
+            // Only this download's file is in its temp dir; move it into place.
+            val newest = producedFile(tmp, emptySet())?.let { moveIntoDownloads(it, dir) }
             val title = newest?.nameWithoutExtension ?: url
             var finalFile = newest
             if (newest != null && audioOnly && normalizeLufs != 0) {
@@ -1325,14 +1340,15 @@ object Engine {
             History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
         } catch (e: Exception) {
             Log.e("yoink", "download failed", e)
-            if (queued.canceled) {
-                before?.let { removePartials(downloadDir(), it, startedAt) }
-            } else {
-                // A real failure (not a user cancel) is worth a notification.
+            // A real failure (not a user cancel) is worth a notification.
+            if (!queued.canceled) {
                 Notifications.downloadFailed(App.appContext, queued.title.ifEmpty { url })
             }
             Queue.fail(queued, errorLine(e))
             report(-1, "error: ${e.message}")
+        } finally {
+            // Clears the temp dir, including any partial files on cancel/failure.
+            tmp.deleteRecursively()
         }
     }
 
@@ -1417,7 +1433,7 @@ object Engine {
         Log.i("yoink", "playlist: queued ${items.size} item(s)")
         for ((es, item) in items) {
             if (item.canceled) continue
-            downloadLink(es, item)
+            downloads.execute { downloadLink(es, item) }
         }
     }
 
@@ -1434,10 +1450,10 @@ object Engine {
         val normalizeLufs = options.optInt("normalizeLufs")
         val sourceUrl = options.optString("url") // the music link the user gave (download again)
         if (queued.canceled) return
-        var before: Set<String>? = null // the folder before yt-dlp ran
-        val startedAt = System.currentTimeMillis()
+        val dir = downloadDir()
+        val tmp = File(dir, ".yoink_tmp_${queued.id}")
         try {
-            val dir = downloadDir()
+            tmp.mkdirs()
             Queue.running(queued, ":source")
             report(0, "buscando fuente para: ${track.artists} - ${track.title}")
             val src = findYoutubeSource(track, poToken)
@@ -1447,7 +1463,7 @@ object Engine {
                 return
             }
             val req = YoutubeDLRequest(src)
-            req.addOption("-o", dir.absolutePath + "/%(title)s.%(ext)s")
+            req.addOption("-o", tmp.absolutePath + "/%(title)s.%(ext)s")
             req.addOption("--retries", "10")
             req.addOption("--fragment-retries", "10")
             // The source is a YouTube video, so attach the PO token too.
@@ -1460,7 +1476,6 @@ object Engine {
             if (kbps.isNotEmpty()) req.addOption("--audio-quality", kbps + "K")
             Log.i("yoink", "yt-dlp: audio $audioFormat $audioBitrate (music ${track.artists} - ${track.title})")
             report(0, "iniciando: ${track.artists} - ${track.title}")
-            before = fileNames(dir)
             if (queued.canceled) {
                 Queue.fail(queued, "")
                 return
@@ -1470,7 +1485,7 @@ object Engine {
                 Queue.progress(queued, progress, line)
                 report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
             }
-            val newest = producedFile(dir, before)
+            val newest = producedFile(tmp, emptySet())?.let { moveIntoDownloads(it, dir) }
             var finalFile = newest
             if (newest != null && normalizeLufs != 0) {
                 Queue.processing(queued, ":normalize")
@@ -1496,9 +1511,10 @@ object Engine {
             History.add(App.appContext, title, finalFile, sourceUrl, true, track.artists, track.coverUrl)
         } catch (e: Exception) {
             Log.e("yoink", "music download failed", e)
-            if (queued.canceled) before?.let { removePartials(downloadDir(), it, startedAt) }
             Queue.fail(queued, errorLine(e))
             report(-1, "error: ${e.message}")
+        } finally {
+            tmp.deleteRecursively()
         }
     }
 }
