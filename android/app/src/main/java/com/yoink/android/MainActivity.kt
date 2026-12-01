@@ -4,6 +4,7 @@ package com.yoink.android
 
 import android.app.NativeActivity
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,8 @@ import android.provider.Settings
 class MainActivity : NativeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        current = java.lang.ref.WeakReference(this)
+        applyBars()
         ensureStoragePermission()
         // A share that cold-starts the app: the native UI isn't up yet, so the
         // URL is stashed on the Rust side and the first frame picks it up.
@@ -40,6 +43,55 @@ class MainActivity : NativeActivity() {
                 // Settings › Apps › Yoink › All files access.
             }
         }
+    }
+
+    // The "System" theme follows dark mode; uiMode is in configChanges, so a
+    // switch arrives here instead of recreating the activity.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        pushDarkMode(newConfig)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pushDarkMode(resources.configuration)
+    }
+
+    // Match the status / navigation bar icons to the app's theme: dark icons on
+    // the light theme, light ones on the dark (the UI draws under both bars).
+    private fun applyBars() {
+        val light = !darkBars
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
+            @Suppress("DEPRECATION")
+            val v = window.decorView.systemUiVisibility
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (light) v or flags else v and flags.inv()
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var darkBars = true
+        private var current: java.lang.ref.WeakReference<MainActivity>? = null
+
+        // Called from Rust (through Engine) when the app's theme changes.
+        fun setDarkBars(dark: Boolean) {
+            darkBars = dark
+            val activity = current?.get() ?: return
+            activity.runOnUiThread { activity.applyBars() }
+        }
+    }
+
+    private fun pushDarkMode(config: Configuration) {
+        val night = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        Engine.nativeSystemDark(night == Configuration.UI_MODE_NIGHT_YES)
     }
 
     override fun onNewIntent(intent: Intent) {

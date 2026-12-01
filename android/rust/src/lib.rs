@@ -66,6 +66,10 @@ static SEARCH_RESULTS: Mutex<Option<String>> = Mutex::new(None);
 /// rgba), drained by the UI each frame.
 type SearchThumb = (String, u32, u32, Vec<u8>);
 static SEARCH_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
+/// History thumbnails pushed from Kotlin as (entry id, width, height, rgba).
+static HIST_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
+/// The system's dark mode pushed from Kotlin: 0 unknown, 1 light, 2 dark.
+static SYSTEM_DARK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -136,6 +140,34 @@ impl DownloadEngine for JniEngine {
     }
     fn take_search_thumbs(&self) -> Vec<SearchThumb> {
         SEARCH_THUMBS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+    }
+    fn system_dark(&self) -> Option<bool> {
+        match SYSTEM_DARK.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        }
+    }
+    fn theme_changed(&self, dark: bool) {
+        call_engine_string(if dark { "1" } else { "0" }, "setDarkBars");
+    }
+    fn history_open(&self, id: &str) {
+        call_engine_string(id, "historyOpen");
+    }
+    fn history_share(&self, id: &str) {
+        call_engine_string(id, "historyShare");
+    }
+    fn history_remove(&self, id: &str) {
+        call_engine_string(id, "historyRemove");
+    }
+    fn history_clear(&self) {
+        call_engine_string("", "historyClear");
+    }
+    fn request_history_thumb(&self, id: &str) {
+        call_engine_string(id, "historyThumb");
+    }
+    fn take_history_thumbs(&self) -> Vec<SearchThumb> {
+        HIST_THUMBS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
     }
     fn paste_clipboard(&self) {
         // Kotlin reads the clipboard on the main thread and hands the text back
@@ -338,8 +370,9 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeThumbnail<'l>(
     }
 }
 
-/// Called from Kotlin with the whole download history, newest first: records
-/// separated by U+001E, each one `title U+001F subtitle`.
+/// Called from Kotlin with the whole download history, newest first, as a JSON
+/// array of {id, title, uploader, url, audio, format, size, days, when, exists,
+/// thumb}.
 #[no_mangle]
 pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
     mut env: JNIEnv<'l>,
@@ -350,20 +383,75 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
         Ok(s) => s.into(),
         Err(_) => return,
     };
-    let entries: Vec<HistoryEntry> = text
-        .split('\u{1e}')
-        .filter(|r| !r.is_empty())
-        .map(|rec| {
-            let mut f = rec.split('\u{1f}');
-            HistoryEntry {
-                title: f.next().unwrap_or("").to_string(),
-                subtitle: f.next().unwrap_or("").to_string(),
-            }
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(&text)
+    else {
+        return;
+    };
+    let str_of = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let entries: Vec<HistoryEntry> = items
+        .iter()
+        .map(|v| HistoryEntry {
+            id: str_of(v, "id"),
+            title: str_of(v, "title"),
+            uploader: str_of(v, "uploader"),
+            url: str_of(v, "url"),
+            audio: v.get("audio").and_then(|x| x.as_bool()).unwrap_or(false),
+            format: str_of(v, "format"),
+            size: v.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
+            days_ago: v.get("days").and_then(|x| x.as_i64()).unwrap_or(-1) as i32,
+            when: str_of(v, "when"),
+            file_exists: v.get("exists").and_then(|x| x.as_bool()).unwrap_or(false),
+            has_thumb: v.get("thumb").and_then(|x| x.as_bool()).unwrap_or(false),
         })
+        .filter(|e| !e.id.is_empty())
         .collect();
     if let Ok(mut h) = HISTORY.lock() {
         *h = entries;
     }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin with one history entry's thumbnail: its id and
+/// `width`×`height` RGBA8 pixels. Queued for the UI.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeHistoryThumb<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    id: JString<'l>,
+    width: jint,
+    height: jint,
+    pixels: JByteArray<'l>,
+) {
+    let id: String = match env.get_string(&id) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let (w, h) = (width.max(0) as u32, height.max(0) as u32);
+    let Ok(bytes) = env.convert_byte_array(&pixels) else {
+        return;
+    };
+    if w == 0 || h == 0 || bytes.len() != (w as usize) * (h as usize) * 4 {
+        return;
+    }
+    if let Ok(mut g) = HIST_THUMBS.lock() {
+        g.push((id, w, h, bytes));
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin with the system's dark mode, at startup and whenever it
+/// changes (the "System" theme follows it).
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeSystemDark(
+    _env: JNIEnv,
+    _class: JClass,
+    dark: jboolean,
+) {
+    SYSTEM_DARK.store(if dark != 0 { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
     }
@@ -524,7 +612,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZ)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZI)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -537,6 +625,8 @@ fn trigger_download(req: &DownloadRequest) {
             JValue::Bool(req.lyrics as jboolean),
             JValue::Bool(req.po_token as jboolean),
             JValue::Bool(req.music_folders as jboolean),
+            // 0: leave the loudness as it is.
+            JValue::Int(req.normalize_lufs.unwrap_or(0)),
         ],
     );
     if res.is_err() {
@@ -623,26 +713,28 @@ fn run_autotag(
             }
         }
         // Relocate the tagged file (+ its .lrc) into <dir>/<Artist>/<Album>/.
+        let mut final_path = path.to_string();
         if music_folders && !ca.is_empty() && !download_dir.is_empty() {
-            yoink_tag::library::organize_into_library(
+            final_path = yoink_tag::library::organize_into_library(
                 std::path::Path::new(path),
                 &ca,
                 calbum.as_deref().unwrap_or(""),
                 &ct,
                 std::path::Path::new(download_dir),
-            );
+            )
+            .to_string_lossy()
+            .into_owned();
         }
-        if ca.is_empty() {
-            ct
-        } else {
-            format!("{ca} - {ct}")
-        }
+        let label = if ca.is_empty() { ct } else { format!("{ca} - {ct}") };
+        // Where the file is now, for the history (it may have moved).
+        format!("{label}\u{1f}{final_path}")
     })
     .unwrap_or_default()
 }
 
 /// Called from Kotlin's download thread after an audio file lands, to tag it
-/// (blocking; see `run_autotag`). Returns the matched `artist - title` or "".
+/// (blocking; see `run_autotag`). Returns `artist - title` U+001F the file's
+/// path now (it may have moved into a music folder) on a match, or "".
 #[no_mangle]
 pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
     mut env: JNIEnv<'l>,
@@ -738,6 +830,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeBestMatch<'l>(
 /// Tag a downloaded file with explicit source metadata (music import: the tags
 /// come from the resolved track, not a catalogue guess), fetching the cover and,
 /// when asked, LRCLIB lyrics. Blocks on a tokio runtime. Reuses yoink-tag.
+/// Returns the file's path once tagged (it moves with music folders on), or ""
+/// when the tags couldn't be written.
 #[allow(clippy::too_many_arguments)]
 fn tag_with(
     path: &str,
@@ -750,7 +844,7 @@ fn tag_with(
     want_lyrics: bool,
     music_folders: bool,
     download_dir: &str,
-) -> bool {
+) -> String {
     use yoink_tag::{
         embed_lyrics, fetch_cover, fetch_lyrics, probe_duration, write_lrc, write_tags, ApplyFields,
     };
@@ -773,7 +867,7 @@ fn tag_with(
             cover,
         };
         if write_tags(&fields).is_err() {
-            return false;
+            return String::new();
         }
         if want_lyrics {
             let dur = probe_duration(path);
@@ -788,21 +882,24 @@ fn tag_with(
         }
         // Relocate the tagged file (+ its .lrc) into <dir>/<Artist>/<Album>/.
         if music_folders && !artist.is_empty() && !download_dir.is_empty() {
-            yoink_tag::library::organize_into_library(
+            return yoink_tag::library::organize_into_library(
                 std::path::Path::new(path),
                 artist,
                 album,
                 title,
                 std::path::Path::new(download_dir),
-            );
+            )
+            .to_string_lossy()
+            .into_owned();
         }
-        true
+        path.to_string()
     })
-    .unwrap_or(false)
+    .unwrap_or_default()
 }
 
 /// Called from Kotlin after downloading a matched source: write the resolved
-/// track's own metadata + cover (and lyrics) into the file. Returns "ok" or "".
+/// track's own metadata + cover (and lyrics) into the file. Returns the file's
+/// path once tagged (it may have moved into a music folder), or "".
 #[allow(clippy::too_many_arguments)]
 #[no_mangle]
 pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
@@ -830,8 +927,10 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
     let isrc = g(&isrc, &mut env);
     let cover_url = g(&cover_url, &mut env);
     let download_dir = g(&download_dir, &mut env);
-    let ok = !path.is_empty()
-        && tag_with(
+    let tagged = if path.is_empty() {
+        String::new()
+    } else {
+        tag_with(
             &path,
             &title,
             &artist,
@@ -842,8 +941,9 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeTagWith<'l>(
             want_lyrics != 0,
             music_folders != 0,
             &download_dir,
-        );
-    env.new_string(if ok { "ok" } else { "" })
+        )
+    };
+    env.new_string(tagged)
         .map(JString::into_raw)
         .unwrap_or(std::ptr::null_mut())
 }

@@ -34,6 +34,14 @@ object Engine {
     // Metadata lookups run off their own thread so analyzing a link never queues
     // behind an in-flight download.
     private val meta = Executors.newSingleThreadExecutor()
+    // What the last analyses said about each link (channel, thumbnail), for the
+    // history entry its download leaves.
+    private val infoCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Pair<String, String>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?) =
+                size > 64
+        },
+    )
 
     // Implemented in Rust (libyoink_android.so).
     @JvmStatic
@@ -102,6 +110,14 @@ object Engine {
     // width x height RGBA8 pixels.
     @JvmStatic
     external fun nativeSearchThumb(url: String, width: Int, height: Int, pixels: ByteArray)
+
+    // Hands the Rust UI one history entry's thumbnail (keyed by the entry's id).
+    @JvmStatic
+    external fun nativeHistoryThumb(id: String, width: Int, height: Int, pixels: ByteArray)
+
+    // Tells the Rust UI whether the system is in dark mode (the "System" theme).
+    @JvmStatic
+    external fun nativeSystemDark(dark: Boolean)
 
     // Hands the Rust UI the live download queue (U+001E between records, U+001F
     // between title/detail/percent), for the Cola tab.
@@ -475,6 +491,137 @@ object Engine {
         }
     }
 
+    // Called from Rust when the app's theme changes ("1" dark, "0" light).
+    @JvmStatic
+    fun setDarkBars(dark: String) = MainActivity.setDarkBars(dark == "1")
+
+    // --- Historial ------------------------------------------------------------
+
+    // Called from Rust (the history card's actions), each with the entry's id.
+    @JvmStatic
+    fun historyOpen(id: String) = History.open(App.appContext, id)
+
+    @JvmStatic
+    fun historyShare(id: String) = History.share(App.appContext, id)
+
+    @JvmStatic
+    fun historyRemove(id: String) = History.remove(App.appContext, id)
+
+    @JvmStatic
+    fun historyClear(@Suppress("UNUSED_PARAMETER") ignored: String) = History.clear(App.appContext)
+
+    // Called from Rust when a history card without its thumbnail scrolls into view.
+    @JvmStatic
+    fun historyThumb(id: String) {
+        val thumb = History.find(id)?.thumb ?: return
+        thumbExec.execute {
+            val (w, h, rgba) = fetchRgba(thumb, 240) ?: return@execute
+            try {
+                nativeHistoryThumb(id, w, h, rgba)
+            } catch (t: Throwable) {
+                Log.e("yoink", "nativeHistoryThumb failed", t)
+            }
+        }
+    }
+
+    // --- Loudness normalization -------------------------------------------------
+
+    // Bring an audio file to `lufs` integrated loudness with ffmpeg's two-pass
+    // loudnorm, as the desktop's yoink-core does (audio_normalize.rs): measure,
+    // then re-encode applying the measured values. In place; any failure leaves
+    // the file untouched. Runs youtubedl-android's own ffmpeg build.
+    private fun normalizeLoudness(file: File, audioFormat: String, audioBitrate: String, lufs: Int): Boolean {
+        val encoder = when (audioFormat) {
+            "mp3" -> listOf("-c:a", "libmp3lame")
+            "m4a" -> listOf("-c:a", "aac")
+            "flac" -> listOf("-c:a", "flac")
+            "wav" -> listOf("-c:a", "pcm_s16le")
+            "opus" -> listOf("-c:a", "libopus")
+            else -> return false
+        }
+        val target = "I=$lufs:TP=-1.5:LRA=11"
+        val pass1 = runFfmpeg(
+            listOf("-i", file.absolutePath, "-af", "loudnorm=$target:print_format=json", "-f", "null", "-"),
+        ) ?: return false
+        // loudnorm prints its measurements as the last {...} block of the log.
+        val measured = Regex("\\{[^{}]+\\}").findAll(pass1.second).toList().asReversed()
+            .firstNotNullOfOrNull { m ->
+                try {
+                    JSONObject(m.value).takeIf { it.has("input_i") && it.has("target_offset") }
+                } catch (_: Exception) {
+                    null
+                }
+            } ?: return false
+        val keys = listOf("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
+        if (keys.any { measured.optString(it).toDoubleOrNull() == null }) return false
+        val filter = "loudnorm=$target:measured_I=${measured.getString("input_i")}" +
+            ":measured_TP=${measured.getString("input_tp")}:measured_LRA=${measured.getString("input_lra")}" +
+            ":measured_thresh=${measured.getString("input_thresh")}:offset=${measured.getString("target_offset")}" +
+            ":linear=true"
+        val args = mutableListOf("-y", "-i", file.absolutePath, "-af", filter)
+        // Keep the source sample rate (loudnorm works at 192 kHz), except for
+        // Opus, which only takes a few rates and resamples itself.
+        if (audioFormat != "opus") {
+            Regex("Audio:[^\\n]*?(\\d{4,6}) Hz").find(pass1.second)?.let {
+                args += listOf("-ar", it.groupValues[1])
+            }
+        }
+        args += listOf("-map_metadata", "0")
+        // Carry an embedded cover through, where the container can hold one.
+        if (audioFormat != "wav" && audioFormat != "opus" &&
+            Regex("Stream #0:\\d+[^\\n]*: Video:").containsMatchIn(pass1.second)
+        ) {
+            args += listOf("-map", "0:a", "-map", "0:v", "-c:v", "copy", "-disposition:v:0", "attached_pic")
+        }
+        args += encoder
+        val best = mapOf("mp3" to "320", "m4a" to "256", "opus" to "192")[audioFormat]
+        if (best != null) {
+            val kbps = audioBitrate.filter { it.isDigit() }.ifEmpty { best }
+            args += listOf("-b:a", "${kbps}k")
+        }
+        val tmp = File(file.parentFile, "${file.nameWithoutExtension}.loudnorm.${file.extension}")
+        args += tmp.absolutePath
+        val pass2 = runFfmpeg(args)
+        if (pass2 == null || pass2.first != 0 || !tmp.isFile || tmp.length() == 0L) {
+            tmp.delete()
+            return false
+        }
+        return tmp.renameTo(file)
+    }
+
+    // Run youtubedl-android's ffmpeg with `args`: (exit code, its log), or null
+    // when it can't start or runs past half an hour (a corrupt file can hang it).
+    private fun runFfmpeg(args: List<String>): Pair<Int, String>? {
+        val ctx = App.appContext
+        val bin = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+        val packages = File(ctx.noBackupFilesDir, "youtubedl-android/packages")
+        return try {
+            val pb = ProcessBuilder(listOf(bin.absolutePath, "-hide_banner", "-nostdin") + args)
+                .redirectErrorStream(true)
+            pb.environment()["LD_LIBRARY_PATH"] =
+                "${packages.absolutePath}/ffmpeg/usr/lib:${packages.absolutePath}/python/usr/lib"
+            val p = pb.start()
+            val log = StringBuilder()
+            val reader = Thread {
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    // Only the tail matters (loudnorm's JSON comes last).
+                    if (log.length > 256 * 1024) log.delete(0, 128 * 1024)
+                    log.append(line).append('\n')
+                }
+            }.apply { start() }
+            if (!p.waitFor(30, java.util.concurrent.TimeUnit.MINUTES)) {
+                p.destroyForcibly()
+                reader.join(2000)
+                return null
+            }
+            reader.join(5000)
+            p.exitValue() to log.toString()
+        } catch (t: Throwable) {
+            Log.w("yoink", "ffmpeg failed", t)
+            null
+        }
+    }
+
     // --- APK self-update -----------------------------------------------------
 
     // A pending update's (download url, minisign signature), set by checkUpdate
@@ -662,17 +809,22 @@ object Engine {
                     j.optString("uploader").ifEmpty { j.optString("channel") }
                 }
                 // Subtitles the uploader made (the --write-subs kind; automatic
-                // captions don't count) and a chapter list.
+                // captions don't count): a language counts only with at least one
+                // subtitle file, and a stream's live chat isn't one. Chapters need
+                // two or more: a single one spanning the video adds nothing.
                 val subs = j.optJSONObject("subtitles")
                 val hasSubs = !playlist && subs != null &&
-                    subs.keys().asSequence().any { it != "live_chat" }
-                val hasChapters = !playlist && (j.optJSONArray("chapters")?.length() ?: 0) > 0
+                    subs.keys().asSequence().any { lang ->
+                        lang != "live_chat" && (subs.optJSONArray(lang)?.length() ?: 0) > 0
+                    }
+                val hasChapters = !playlist && (j.optJSONArray("chapters")?.length() ?: 0) >= 2
                 val thumb = j.optString("thumbnail").takeIf { it.startsWith("http") }
                     ?: j.optJSONArray("thumbnails")?.let { t ->
                         (t.length() - 1 downTo 0).firstNotNullOfOrNull {
                             t.optJSONObject(it)?.optString("url")?.takeIf { u -> u.startsWith("http") }
                         }
                     } ?: ""
+                infoCache[url] = (if (playlist) "" else uploader) to thumb
                 nativeInfoSafe(
                     true,
                     j.optString("title"),
@@ -799,6 +951,7 @@ object Engine {
         embedLyrics: Boolean,
         poToken: Boolean,
         musicFolders: Boolean,
+        normalizeLufs: Int, // 0: leave the loudness as it is
     ) {
         io.execute {
             // Only real http(s) links: the URL becomes yt-dlp's first argv entry,
@@ -881,6 +1034,12 @@ object Engine {
                 // pre-existing file); null if nothing new (e.g. it already existed).
                 val newest = producedFile(dir, before)
                 val title = newest?.nameWithoutExtension ?: url
+                var finalFile = newest
+                if (newest != null && audioOnly && normalizeLufs != 0) {
+                    Queue.update(queued, 100, "normalizando…")
+                    val ok = normalizeLoudness(newest, audioFormat, audioBitrate, normalizeLufs)
+                    Log.i("yoink", "loudnorm $normalizeLufs LUFS: $ok")
+                }
                 // Auto-tag a plain audio download from the catalogue. Best-effort.
                 if (newest != null && audioOnly) {
                     try {
@@ -888,13 +1047,18 @@ object Engine {
                         val matched = nativeAutotag(
                             newest.absolutePath, "auto", embedLyrics, musicFolders, dir.absolutePath,
                         )
-                        if (matched.isNotEmpty()) Log.i("yoink", "autotag: $matched")
+                        if (matched.isNotEmpty()) {
+                            Log.i("yoink", "autotag: ${matched.substringBefore('\u001f')}")
+                            matched.substringAfter('\u001f', "").takeIf { it.isNotEmpty() }
+                                ?.let { finalFile = File(it) }
+                        }
                     } catch (t: Throwable) {
                         Log.w("yoink", "autotag failed", t)
                     }
                 }
                 Queue.finish(queued, title)
-                History.add(App.appContext, title)
+                val (uploader, thumb) = infoCache[url] ?: ("" to "")
+                History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
             } catch (e: Exception) {
                 Log.e("yoink", "download failed", e)
                 Queue.fail(queued, "error: ${e.message}")
@@ -913,6 +1077,8 @@ object Engine {
         embedLyrics: Boolean,
         poToken: Boolean,
         musicFolders: Boolean,
+        normalizeLufs: Int,
+        sourceUrl: String, // the music link the user gave (download again)
         queued: Queue.Item,
     ) {
         try {
@@ -944,22 +1110,29 @@ object Engine {
                 report(pct, if (line.isNullOrBlank()) "descargando…" else line)
             }
             val newest = producedFile(dir, before)
+            var finalFile = newest
+            if (newest != null && normalizeLufs != 0) {
+                Queue.update(queued, 100, "normalizando…")
+                val ok = normalizeLoudness(newest, audioFormat, audioBitrate, normalizeLufs)
+                Log.i("yoink", "loudnorm $normalizeLufs LUFS: $ok")
+            }
             if (newest != null) {
                 Queue.update(queued, 100, "⋯")
                 try {
-                    val ok = nativeTagWith(
+                    val tagged = nativeTagWith(
                         newest.absolutePath, track.title, track.artists, track.album,
                         track.year, track.isrc, track.coverUrl, embedLyrics,
                         musicFolders, dir.absolutePath,
                     )
-                    Log.i("yoink", "tagWith ${track.artists} - ${track.title}: $ok")
+                    Log.i("yoink", "tagWith ${track.artists} - ${track.title}: ${tagged.isNotEmpty()}")
+                    if (tagged.isNotEmpty()) finalFile = File(tagged)
                 } catch (t: Throwable) {
                     Log.w("yoink", "tagWith failed", t)
                 }
             }
             val title = "${track.artists} - ${track.title}"
             Queue.finish(queued, title)
-            History.add(App.appContext, title)
+            History.add(App.appContext, title, finalFile, sourceUrl, true, track.artists, track.coverUrl)
         } catch (e: Exception) {
             Log.e("yoink", "music download failed", e)
             Queue.fail(queued, "error: ${e.message}")

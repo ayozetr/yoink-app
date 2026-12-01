@@ -41,6 +41,25 @@ pub enum Kind {
     Audio,
 }
 
+/// The Theme setting: follow the system, or a fixed light / dark.
+#[derive(PartialEq, Eq, Clone, Copy, Default)]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Loudness targets offered when "Normalize audio" is on: (LUFS, what it is).
+const LOUDNESS_TARGETS: [(i32, &str); 6] = [
+    (-9, ""),
+    (-11, ""),
+    (-14, "Spotify/YouTube"),
+    (-16, "Apple Music"),
+    (-18, ""),
+    (-23, "EBU R128"),
+];
+
 /// UI-only state for the shared screen (no platform types beyond egui's own).
 pub struct YoinkApp {
     pub tab: Tab,
@@ -54,9 +73,17 @@ pub struct YoinkApp {
     pub embed_chapters: bool,
     /// The active UI language (persisted; seeded from the device locale).
     pub lang: Lang,
+    /// The language follows the device's (the "System" choice).
+    pub lang_system: bool,
+    /// The device's language, as the platform reported it.
+    device_lang: Lang,
     // Ajustes
+    pub theme_mode: ThemeMode,
+    /// The theme in force (from `theme_mode`, and the system's for System).
     pub dark: bool,
     pub normalize_audio: bool,
+    /// The loudness target for normalized audio, in LUFS.
+    pub normalize_lufs: i32,
     pub music_folders: bool,
     pub fetch_lyrics: bool,
     pub check_updates: bool,
@@ -97,6 +124,17 @@ pub struct YoinkApp {
     /// The search result just picked (its url, what the result already said and
     /// its thumbnail), shown on the card at once while the link is analyzed.
     preview: Option<(String, VideoInfo, Option<egui::TextureHandle>)>,
+    /// Historial: the search text, the kind filter (0 all, 1 audio, 2 video), the
+    /// entry whose actions are open, the "clear history?" question, and the
+    /// thumbnails loaded / asked for so far.
+    hist_query: String,
+    hist_filter: usize,
+    hist_open: Option<String>,
+    hist_confirm_clear: bool,
+    hist_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
+    hist_thumbs_asked: std::collections::HashSet<String>,
+    /// The theme the engine was last told about (`theme_changed`).
+    told_dark: Option<bool>,
     /// The last query handed to the engine, and the time a pending query was last
     /// edited (to debounce typing before firing a search).
     last_searched: String,
@@ -133,6 +171,10 @@ impl Default for YoinkApp {
             audio_format: "mp3".into(),
             audio_bitrate: "320 kbps".into(),
             lang: Lang::En,
+            lang_system: true,
+            device_lang: Lang::En,
+            theme_mode: ThemeMode::System,
+            normalize_lufs: -14,
             embed_subs: false,
             embed_chapters: true,
             dark: true,
@@ -154,6 +196,13 @@ impl Default for YoinkApp {
             search_hits: Vec::new(),
             search_thumbs: std::collections::HashMap::new(),
             preview: None,
+            hist_query: String::new(),
+            hist_filter: 0,
+            hist_open: None,
+            hist_confirm_clear: false,
+            hist_thumbs: std::collections::HashMap::new(),
+            hist_thumbs_asked: std::collections::HashSet::new(),
+            told_dark: None,
             last_searched: String::new(),
             search_at: None,
             searching: false,
@@ -181,7 +230,12 @@ impl YoinkApp {
     fn prefs_blob(&self) -> String {
         let b = |v: bool| if v { "1" } else { "0" };
         [
-            b(self.dark).to_string(),
+            match self.theme_mode {
+                ThemeMode::System => "s",
+                ThemeMode::Dark => "1",
+                ThemeMode::Light => "0",
+            }
+            .to_string(),
             b(self.kind == Kind::Audio).to_string(),
             self.video_quality.clone(),
             self.container.clone(),
@@ -193,8 +247,9 @@ impl YoinkApp {
             b(self.music_folders).to_string(),
             b(self.fetch_lyrics).to_string(),
             b(self.check_updates).to_string(),
-            self.lang.code().to_string(),
+            if self.lang_system { "system" } else { self.lang.code() }.to_string(),
             b(self.po_token).to_string(),
+            self.normalize_lufs.to_string(),
         ]
         .join("\u{1f}")
     }
@@ -209,7 +264,16 @@ impl YoinkApp {
             "0" => false,
             _ => cur,
         };
-        self.dark = bool_at(0, self.dark);
+        // "1" / "0" were the old dark / light switch; "s" follows the system.
+        self.theme_mode = match get(0) {
+            "s" => ThemeMode::System,
+            "1" => ThemeMode::Dark,
+            "0" => ThemeMode::Light,
+            _ => self.theme_mode,
+        };
+        if self.theme_mode != ThemeMode::System {
+            self.dark = self.theme_mode == ThemeMode::Dark;
+        }
         self.kind = match get(1) {
             "1" => Kind::Audio,
             "0" => Kind::Video,
@@ -233,10 +297,19 @@ impl YoinkApp {
         self.music_folders = bool_at(9, self.music_folders);
         self.fetch_lyrics = bool_at(10, self.fetch_lyrics);
         self.check_updates = bool_at(11, self.check_updates);
-        if let Some(l) = Lang::from_code(get(12)) {
+        if get(12) == "system" {
+            self.lang_system = true;
+            self.lang = self.device_lang;
+        } else if let Some(l) = Lang::from_code(get(12)) {
+            self.lang_system = false;
             self.lang = l;
         }
         self.po_token = bool_at(13, self.po_token);
+        if let Ok(lufs) = get(14).parse::<i32>() {
+            if LOUDNESS_TARGETS.iter().any(|(v, _)| *v == lufs) {
+                self.normalize_lufs = lufs;
+            }
+        }
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -260,7 +333,10 @@ impl YoinkApp {
         // persisted choice, if any, overrides it below.
         if let Some(code) = engine.take_lang() {
             if let Some(l) = Lang::from_code(&code) {
-                self.lang = l;
+                self.device_lang = l;
+                if self.lang_system {
+                    self.lang = l;
+                }
             }
         }
         // Restore persisted preferences once (platform-pushed), then persist on
@@ -268,6 +344,18 @@ impl YoinkApp {
         if let Some(blob) = engine.take_prefs() {
             self.apply_prefs(ui.ctx(), &blob);
             self.prefs_snapshot = self.prefs_blob();
+        }
+        // The System theme follows the system's dark mode as it changes.
+        if self.theme_mode == ThemeMode::System {
+            let dark = engine.system_dark().unwrap_or(true);
+            if dark != self.dark {
+                self.dark = dark;
+                crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
+            }
+        }
+        if self.told_dark != Some(self.dark) {
+            self.told_dark = Some(self.dark);
+            engine.theme_changed(self.dark);
         }
         let prefs = self.prefs_blob();
         if prefs != self.prefs_snapshot {
@@ -725,6 +813,7 @@ impl YoinkApp {
             lyrics: self.fetch_lyrics,
             po_token: self.po_token,
             music_folders: self.music_folders,
+            normalize_lufs: self.normalize_audio.then_some(self.normalize_lufs),
         }
     }
 
@@ -807,28 +896,7 @@ impl YoinkApp {
                         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                         let radius = egui::CornerRadius::same(8);
                         match self.search_thumbs.get(&hit.url) {
-                            Some(tex) => {
-                                // Cover the box: crop the image's longer side.
-                                let t = tex.size_vec2();
-                                let (box_aspect, img_aspect) = (size.x / size.y, t.x / t.y.max(1.0));
-                                let uv = if img_aspect > box_aspect {
-                                    let f = box_aspect / img_aspect;
-                                    egui::Rect::from_min_max(
-                                        egui::pos2((1.0 - f) / 2.0, 0.0),
-                                        egui::pos2((1.0 + f) / 2.0, 1.0),
-                                    )
-                                } else {
-                                    let f = img_aspect / box_aspect;
-                                    egui::Rect::from_min_max(
-                                        egui::pos2(0.0, (1.0 - f) / 2.0),
-                                        egui::pos2(1.0, (1.0 + f) / 2.0),
-                                    )
-                                };
-                                egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
-                                    .uv(uv)
-                                    .corner_radius(radius)
-                                    .paint_at(ui, rect);
-                            }
+                            Some(tex) => paint_cover(ui, tex, rect, radius),
                             None => {
                                 ui.painter().rect_filled(rect, radius, pal.surface_hi);
                                 crate::icons::img("queue", 22.0, pal.fg_dim).paint_at(
@@ -1052,30 +1120,228 @@ impl YoinkApp {
 
     fn historial(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         let entries = engine.history();
+        let pal = crate::theme::palette(self.dark);
+        for (id, w, h, rgba) in engine.take_history_thumbs() {
+            let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+            let tex = ui.ctx().load_texture(format!("yoink-hist-{id}"), image, egui::TextureOptions::LINEAR);
+            self.hist_thumbs.insert(id, tex);
+        }
         if entries.is_empty() {
             ui.add_space(48.0);
             ui.vertical_centered(|ui| {
-                let dim = ui.visuals().weak_text_color();
-                ui.label(RichText::new(tl(self.lang, "hist.empty")).color(dim));
+                ui.add(crate::icons::img("history", 40.0, pal.fg_dim));
+                ui.add_space(12.0);
+                ui.label(RichText::new(tl(self.lang, "hist.empty")).size(16.0).color(pal.fg));
                 ui.add_space(4.0);
-                ui.label(RichText::new(tl(self.lang, "m.hist.empty_sub")).color(dim));
+                ui.label(RichText::new(tl(self.lang, "m.hist.empty_sub")).color(pal.fg_dim));
             });
             return;
         }
-        for e in &entries {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(&e.title).strong());
-                if !e.subtitle.is_empty() {
-                    ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(&e.subtitle)
-                            .color(ui.visuals().weak_text_color())
-                            .size(12.0),
-                    );
+
+        // Search + count / clear.
+        ui.add_sized(
+            [ui.available_width(), 42.0],
+            egui::TextEdit::singleline(&mut self.hist_query)
+                .hint_text(tl(self.lang, "hist.search"))
+                .margin(egui::Margin::symmetric(12, 0))
+                .align(egui::Align2::LEFT_CENTER),
+        );
+        ui.add_space(10.0);
+        let labels = [
+            tl(self.lang, "music.all"),
+            tl(self.lang, "kind.audio"),
+            tl(self.lang, "kind.video"),
+        ];
+        let width = ui.available_width();
+        if let Some(i) = segmented_n(ui, width, 38.0, self.hist_filter, &labels, self.dark) {
+            self.hist_filter = i;
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("{} {}", entries.len(), tl(self.lang, "hist.downloads")))
+                    .size(13.0)
+                    .color(pal.fg_dim),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.hist_confirm_clear {
+                    if ui
+                        .add(egui::Button::new(RichText::new(tl(self.lang, "action.clear")).color(pal.accent_fg)).fill(pal.err))
+                        .clicked()
+                    {
+                        engine.history_clear();
+                        self.hist_confirm_clear = false;
+                        self.hist_open = None;
+                    }
+                    if ui.button(tl(self.lang, "action.cancel")).clicked() {
+                        self.hist_confirm_clear = false;
+                    }
+                    ui.label(RichText::new(tl(self.lang, "hist.clear_confirm")).size(13.0).color(pal.fg));
+                } else if ui.button(tl(self.lang, "action.clear")).clicked() {
+                    self.hist_confirm_clear = true;
                 }
             });
+        });
+        ui.add_space(6.0);
+
+        let query = self.hist_query.trim().to_lowercase();
+        let shown: Vec<&crate::engine::HistoryEntry> = entries
+            .iter()
+            .filter(|e| match self.hist_filter {
+                1 => e.audio,
+                2 => !e.audio,
+                _ => true,
+            })
+            .filter(|e| {
+                query.is_empty()
+                    || e.title.to_lowercase().contains(&query)
+                    || e.uploader.to_lowercase().contains(&query)
+            })
+            .collect();
+        if shown.is_empty() {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(tl(self.lang, "m.hist.no_match")).color(pal.fg_dim));
+            });
+            return;
+        }
+
+        // Grouped by when: today, yesterday, this week, earlier.
+        let group = |d: i32| match d {
+            0 => 0,
+            1 => 1,
+            2..=6 => 2,
+            _ => 3,
+        };
+        let mut last_group = None;
+        let mut redownload = None;
+        for e in shown {
+            let g = group(e.days_ago);
+            if last_group != Some(g) {
+                last_group = Some(g);
+                let head = match g {
+                    0 => tl(self.lang, "m.hist.today"),
+                    1 => tl(self.lang, "m.hist.yesterday"),
+                    2 => tl(self.lang, "hist.thisweek"),
+                    _ => tl(self.lang, "m.hist.older"),
+                };
+                section(ui, &head.to_uppercase());
+            }
+            let open = self.hist_open.as_deref() == Some(e.id.as_str());
+            // The card senses taps below its actions (UiBuilder::sense), so a tap
+            // anywhere but on an action opens / closes it.
+            let card = ui.scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
+            egui::Frame::new()
+                .fill(pal.surface)
+                .stroke(egui::Stroke::new(1.0, if open { pal.accent.gamma_multiply(0.6) } else { pal.line }))
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    // Text here isn't selectable, so a tap reaches the card.
+                    ui.style_mut().interaction.selectable_labels = false;
+                    ui.horizontal(|ui| {
+                        // The thumbnail, asked for once it scrolls into view; the
+                        // kind's icon until it arrives (or when there is none).
+                        let size = egui::vec2(96.0, 54.0);
+                        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                        let radius = egui::CornerRadius::same(8);
+                        if let Some(tex) = self.hist_thumbs.get(&e.id) {
+                            paint_cover(ui, tex, rect, radius);
+                        } else {
+                            ui.painter().rect_filled(rect, radius, pal.surface_hi);
+                            // An entry from before kinds were recorded gets neither.
+                            let icon = if e.url.is_empty() {
+                                "history"
+                            } else if e.audio {
+                                "music"
+                            } else {
+                                "video"
+                            };
+                            crate::icons::img(icon, 22.0, pal.fg_dim).paint_at(
+                                ui,
+                                egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 22.0)),
+                            );
+                            if e.has_thumb
+                                && ui.is_rect_visible(rect)
+                                && self.hist_thumbs_asked.insert(e.id.clone())
+                            {
+                                engine.request_history_thumb(&e.id);
+                            }
+                        }
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            let mut job = egui::text::LayoutJob::simple(
+                                e.title.clone(),
+                                egui::FontId::proportional(14.5),
+                                pal.fg,
+                                ui.available_width(),
+                            );
+                            job.wrap.max_rows = 2;
+                            ui.label(job);
+                            let mut meta: Vec<String> = Vec::new();
+                            if !e.uploader.is_empty() {
+                                meta.push(e.uploader.clone());
+                            }
+                            if !e.format.is_empty() {
+                                meta.push(e.format.to_uppercase());
+                            }
+                            if e.size > 0 {
+                                meta.push(human_size(e.size));
+                            }
+                            if !meta.is_empty() {
+                                ui.add(egui::Label::new(RichText::new(meta.join(" · ")).size(12.5).color(pal.fg_dim)).truncate());
+                            }
+                            if !e.file_exists && !e.url.is_empty() {
+                                ui.label(RichText::new(tl(self.lang, "m.hist.missing")).size(12.0).color(pal.err));
+                            } else if !e.when.is_empty() {
+                                ui.label(RichText::new(&e.when).size(12.0).color(pal.fg_dim));
+                            }
+                        });
+                    });
+                    if open {
+                        ui.add_space(8.0);
+                        ui.columns(4, |cols| {
+                            let act = |ui: &mut egui::Ui, icon: &str, text: &str, enabled: bool| {
+                                ui.vertical_centered(|ui| {
+                                    let color = if enabled { pal.fg } else { pal.line };
+                                    let r = ui
+                                        .scope(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            ui.add(crate::icons::img(icon, 20.0, color));
+                                            ui.label(RichText::new(text).size(12.0).color(color));
+                                        })
+                                        .response
+                                        .interact(Sense::click());
+                                    enabled && r.clicked()
+                                })
+                                .inner
+                            };
+                            if act(&mut cols[0], "play", tl(self.lang, "action.open"), e.file_exists) {
+                                engine.history_open(&e.id);
+                            }
+                            if act(&mut cols[1], "share", tl(self.lang, "m.hist.share"), e.file_exists) {
+                                engine.history_share(&e.id);
+                            }
+                            if act(&mut cols[2], "redownload", tl(self.lang, "m.hist.again"), !e.url.is_empty()) {
+                                redownload = Some(e.url.clone());
+                            }
+                            if act(&mut cols[3], "trash", tl(self.lang, "cola.remove"), true) {
+                                engine.history_remove(&e.id);
+                            }
+                        });
+                    }
+                });
+            });
+            if card.response.clicked() {
+                self.hist_open = if open { None } else { Some(e.id.clone()) };
+            }
             ui.add_space(8.0);
+        }
+        if let Some(url) = redownload {
+            self.open_shared_url(url);
+            self.hist_open = None;
         }
     }
 
@@ -1084,24 +1350,45 @@ impl YoinkApp {
     fn ajustes(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         section(ui, &tl(self.lang, "m.sec.appearance").to_uppercase());
         row(ui, tl(self.lang, "set.theme"), |ui| {
-            let was = self.dark;
-            if ui.selectable_label(self.dark, tl(self.lang, "theme.dark")).clicked() {
-                self.dark = true;
-            }
-            if ui.selectable_label(!self.dark, tl(self.lang, "theme.light")).clicked() {
-                self.dark = false;
-            }
-            if self.dark != was {
-                crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
+            let modes = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+            let labels = [
+                tl(self.lang, "theme.system"),
+                tl(self.lang, "theme.light"),
+                tl(self.lang, "theme.dark"),
+            ];
+            let current = modes.iter().position(|m| *m == self.theme_mode).unwrap_or(0);
+            if let Some(i) = segmented_n(ui, 228.0, 36.0, current, &labels, self.dark) {
+                self.theme_mode = modes[i];
+                let dark = match self.theme_mode {
+                    ThemeMode::System => engine.system_dark().unwrap_or(true),
+                    ThemeMode::Dark => true,
+                    ThemeMode::Light => false,
+                };
+                if dark != self.dark {
+                    self.dark = dark;
+                    crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
+                }
             }
         });
         row(ui, tl(self.lang, "set.language"), |ui| {
+            let system = tl(self.lang, "lang.system").to_string();
+            let shown = if self.lang_system { system.clone() } else { self.lang.label().to_string() };
             egui::ComboBox::from_id_salt("lang")
-                .width(118.0)
-                .selected_text(self.lang.label())
+                .width(150.0)
+                .selected_text(shown)
                 .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(self.lang_system, format!("{system} ({})", self.device_lang.label()))
+                        .clicked()
+                    {
+                        self.lang_system = true;
+                        self.lang = self.device_lang;
+                    }
                     for l in Lang::ALL {
-                        ui.selectable_value(&mut self.lang, l, l.label());
+                        if ui.selectable_label(!self.lang_system && self.lang == l, l.label()).clicked() {
+                            self.lang_system = false;
+                            self.lang = l;
+                        }
                     }
                 });
         });
@@ -1131,6 +1418,23 @@ impl YoinkApp {
             ui.add_space(4.0);
         }
         toggle_row(ui, tl(self.lang, "set.normalize"), &mut self.normalize_audio);
+        if self.normalize_audio {
+            row(ui, tl(self.lang, "set.loudness"), |ui| {
+                egui::ComboBox::from_id_salt("lufs")
+                    .width(150.0)
+                    .selected_text(format!("{} LUFS", self.normalize_lufs))
+                    .show_ui(ui, |ui| {
+                        for (lufs, what) in LOUDNESS_TARGETS {
+                            let text = if what.is_empty() {
+                                format!("{lufs} LUFS")
+                            } else {
+                                format!("{lufs} · {what}")
+                            };
+                            ui.selectable_value(&mut self.normalize_lufs, lufs, text);
+                        }
+                    });
+            });
+        }
         toggle_row(ui, tl(self.lang, "set.music_folders"), &mut self.music_folders);
         toggle_row(ui, tl(self.lang, "set.lyrics"), &mut self.fetch_lyrics);
         ui.add_space(6.0);
@@ -1274,39 +1578,55 @@ fn toggle_row(ui: &mut egui::Ui, label: &str, on: &mut bool) {
     });
 }
 
-/// A two-option segmented control across the full width: a track with the
-/// chosen half in an accent pill. Returns `Some(true)` when the first option
-/// was tapped, `Some(false)` for the second, `None` otherwise.
+/// A two-option segmented control across the full width. Returns `Some(true)`
+/// when the first option was tapped, `Some(false)` for the second.
 fn segmented(ui: &mut egui::Ui, first: bool, a: &str, b: &str, dark: bool) -> Option<bool> {
+    let width = ui.available_width();
+    let picked = segmented_n(ui, width, 42.0, if first { 0 } else { 1 }, &[a, b], dark);
+    ui.add_space(10.0);
+    picked.map(|i| i == 0)
+}
+
+/// A segmented control `width` × `height`: a track with the chosen option in an
+/// accent pill. Returns the index of the option tapped this frame.
+fn segmented_n(
+    ui: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    selected: usize,
+    labels: &[&str],
+    dark: bool,
+) -> Option<usize> {
     let pal = crate::theme::palette(dark);
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, egui::CornerRadius::same(12), pal.surface_hi);
+    let n = labels.len().max(1) as f32;
+    let font = egui::FontId::proportional(if height < 40.0 { 14.0 } else { 15.0 });
+    p.rect_filled(rect, egui::CornerRadius::same((height * 0.3) as u8), pal.surface_hi);
     let mut picked = None;
-    for (i, (text, on)) in [(a, first), (b, !first)].into_iter().enumerate() {
-        let half = egui::Rect::from_min_size(
-            egui::pos2(rect.min.x + i as f32 * rect.width() / 2.0, rect.min.y),
-            egui::vec2(rect.width() / 2.0, rect.height()),
+    for (i, text) in labels.iter().enumerate() {
+        let part = egui::Rect::from_min_size(
+            egui::pos2(rect.min.x + i as f32 * rect.width() / n, rect.min.y),
+            egui::vec2(rect.width() / n, rect.height()),
         );
-        let r = ui.interact(half, ui.make_persistent_id(("yoink_segmented", i)), Sense::click());
-        if on {
-            p.rect_filled(half.shrink(3.0), egui::CornerRadius::same(10), pal.accent);
+        let r = ui.interact(part, ui.make_persistent_id(("yoink_segmented", labels[0], i)), Sense::click());
+        let radius = egui::CornerRadius::same((height * 0.25) as u8);
+        if i == selected {
+            p.rect_filled(part.shrink(3.0), radius, pal.accent);
         } else if r.hovered() {
-            p.rect_filled(half.shrink(3.0), egui::CornerRadius::same(10), pal.line);
+            p.rect_filled(part.shrink(3.0), radius, pal.line);
         }
         p.text(
-            half.center(),
+            part.center(),
             egui::Align2::CENTER_CENTER,
-            text,
-            egui::FontId::proportional(15.0),
-            if on { pal.accent_fg } else { pal.fg_dim },
+            *text,
+            font.clone(),
+            if i == selected { pal.accent_fg } else { pal.fg_dim },
         );
         if r.clicked() {
-            picked = Some(i == 0);
+            picked = Some(i);
         }
     }
-    ui.add_space(10.0);
     picked
 }
 
@@ -1329,4 +1649,34 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     ui.painter()
         .circle_filled(egui::pos2(knob_x, rect.center().y), 9.0, Color32::WHITE);
     resp
+}
+
+/// Paint `tex` into `rect` like CSS `object-fit: cover`: scaled to fill, the
+/// longer side cropped evenly, with rounded corners.
+fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: egui::Rect, radius: egui::CornerRadius) {
+    let t = tex.size_vec2();
+    let (box_aspect, img_aspect) = (rect.width() / rect.height(), t.x / t.y.max(1.0));
+    let uv = if img_aspect > box_aspect {
+        let f = box_aspect / img_aspect;
+        egui::Rect::from_min_max(egui::pos2((1.0 - f) / 2.0, 0.0), egui::pos2((1.0 + f) / 2.0, 1.0))
+    } else {
+        let f = img_aspect / box_aspect;
+        egui::Rect::from_min_max(egui::pos2(0.0, (1.0 - f) / 2.0), egui::pos2(1.0, (1.0 + f) / 2.0))
+    };
+    egui::Image::new(egui::load::SizedTexture::new(tex.id(), rect.size()))
+        .uv(uv)
+        .corner_radius(radius)
+        .paint_at(ui, rect);
+}
+
+/// A byte count for people: "820 KB", "4.2 MB", "1.3 GB".
+fn human_size(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1e9 {
+        format!("{:.1} GB", b / 1e9)
+    } else if b >= 1e6 {
+        format!("{:.1} MB", b / 1e6)
+    } else {
+        format!("{:.0} KB", (b / 1e3).max(1.0))
+    }
 }

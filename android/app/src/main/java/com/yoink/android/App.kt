@@ -28,6 +28,11 @@ class App : Application() {
         History.init(this)
         // Seed the UI language from the device locale (a saved choice overrides it).
         Engine.nativeLang(Locale.getDefault().language)
+        // The system's dark mode, for the "System" theme (MainActivity keeps it current).
+        Engine.nativeSystemDark(
+            (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES,
+        )
         // Restore saved preferences (theme, download defaults) into the UI.
         val savedPrefs = getSharedPreferences("yoink", Context.MODE_PRIVATE).getString("prefs", null)
         if (!savedPrefs.isNullOrEmpty()) Engine.nativePrefs(savedPrefs)

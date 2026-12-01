@@ -8,12 +8,30 @@
 //! youtubedl-android driven over JNI. Neither implementation lives here.
 
 /// One finished download, shown in the Historial tab. The platform persists
-/// these; the UI just lists them.
+/// these; the UI lists, filters and acts on them through the engine by `id`.
 #[derive(Clone, Default)]
 pub struct HistoryEntry {
+    /// Stable key for the engine's history actions and the thumbnail.
+    pub id: String,
     pub title: String,
-    /// A short secondary line — when it was downloaded, kind, etc.
-    pub subtitle: String,
+    /// The channel / artist, empty if unknown.
+    pub uploader: String,
+    /// The source link ("download again"); empty for an old entry.
+    pub url: String,
+    /// Audio-only download (else video).
+    pub audio: bool,
+    /// The file's extension, e.g. "mp3"; empty if unknown.
+    pub format: String,
+    /// The file's size in bytes, 0 if unknown.
+    pub size: u64,
+    /// Days ago the download finished (0 today, 1 yesterday…), -1 if unknown.
+    pub days_ago: i32,
+    /// The date and time as the platform formats them, e.g. "30 nov · 14:32".
+    pub when: String,
+    /// The downloaded file is still there (open / share work).
+    pub file_exists: bool,
+    /// A thumbnail can be asked for (`request_history_thumb`).
+    pub has_thumb: bool,
 }
 
 /// One entry in the download queue, shown as a card in the Cola tab.
@@ -76,6 +94,9 @@ pub struct DownloadRequest<'a> {
     pub po_token: bool,
     /// Relocate the finished audio into `<dir>/<Artist>/<Album>/` (Android only).
     pub music_folders: bool,
+    /// Bring an audio download to this integrated loudness (LUFS), or `None` to
+    /// leave it as it is (Android only; the desktop normalizes in its backend).
+    pub normalize_lufs: Option<i32>,
 }
 
 /// A platform's download engine, as the shared UI sees it.
@@ -180,5 +201,32 @@ pub trait DownloadEngine {
     /// used instead).
     fn take_logo(&self) -> Option<(u32, u32, Vec<u8>)> {
         None
+    }
+
+    /// Whether the system is in dark mode, for the "System" theme. Default:
+    /// unknown (the UI stays dark).
+    fn system_dark(&self) -> Option<bool> {
+        None
+    }
+
+    /// The theme in force changed (and once at startup): a platform drawing
+    /// its own system bars over the UI matches their icons to it.
+    fn theme_changed(&self, _dark: bool) {}
+
+    /// Open a history entry's file in the app the system picks for it.
+    fn history_open(&self, _id: &str) {}
+    /// Share a history entry's file through the system share sheet.
+    fn history_share(&self, _id: &str) {}
+    /// Remove one entry from the history (the file stays where it is).
+    fn history_remove(&self, _id: &str) {}
+    /// Empty the history (the files stay where they are).
+    fn history_clear(&self) {}
+    /// Load a history entry's thumbnail; it arrives through
+    /// [`DownloadEngine::take_history_thumbs`].
+    fn request_history_thumb(&self, _id: &str) {}
+    /// History thumbnails that arrived since the last call, as
+    /// `(entry id, width, height, rgba)`.
+    fn take_history_thumbs(&self) -> Vec<(String, u32, u32, Vec<u8>)> {
+        Vec::new()
     }
 }
