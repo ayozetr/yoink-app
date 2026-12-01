@@ -153,6 +153,10 @@ pub struct YoinkApp {
     /// the Terms of Use / open-source licenses, filled from the bundled Markdown
     /// (same text as the desktop's modals). `None` means it's closed.
     legal: Option<(&'static str, &'static str)>,
+    /// Pin the shared scroll area to the top on the next frame. The settings list
+    /// and the legal reader share one `ScrollArea`, so opening the reader from the
+    /// bottom of Settings would otherwise land mid-page; set this when it opens.
+    scroll_to_top: bool,
     /// Where a touch press began (position + time), to detect a left/right swipe
     /// that moves between tabs.
     swipe_start: Option<(egui::Pos2, f64)>,
@@ -216,6 +220,7 @@ impl Default for YoinkApp {
             prefs_snapshot: String::new(),
             browse: None,
             legal: None,
+            scroll_to_top: false,
             swipe_start: None,
             update_checked: false,
             update_version: None,
@@ -497,9 +502,14 @@ impl YoinkApp {
         // Central content for the active tab, in a centered column capped at a
         // readable width: full width on a phone, centered on landscape/tablets so
         // text lines and the thumbnail don't stretch across the whole screen.
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
+        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if self.scroll_to_top {
+            // Pin to the top for this one frame (e.g. opening the legal reader
+            // from the bottom of Settings), then let the user scroll freely.
+            scroll = scroll.vertical_scroll_offset(0.0);
+            self.scroll_to_top = false;
+        }
+        scroll.show(ui, |ui| {
                 ui.add_space(6.0);
                 // A side gutter on phones; centered and width-capped on wide
                 // screens so lines and the thumbnail don't stretch edge to edge.
@@ -1723,8 +1733,10 @@ impl YoinkApp {
         });
         if open_terms {
             self.legal = Some(("about.terms", DISCLAIMER_MD));
+            self.scroll_to_top = true;
         } else if open_licenses {
             self.legal = Some(("about.licenses", LICENSES_MD));
+            self.scroll_to_top = true;
         }
         ui.add_space(12.0);
     }
