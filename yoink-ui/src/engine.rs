@@ -229,6 +229,11 @@ pub trait DownloadEngine {
     /// the toggle changes. Default: no-op (that platform doesn't notify here).
     fn set_notifications(&self, _on: bool) {}
 
+    /// Enable/disable the aria2c external downloader (opt-in, off by default).
+    /// The UI calls it once at startup and whenever the toggle changes. Default:
+    /// no-op (that platform has no aria2c).
+    fn set_aria2c(&self, _on: bool) {}
+
     /// Push the localized notification strings to the platform, so a system
     /// notification reads in the UI's current language. The `blob` is a
     /// U+001F-joined list in a fixed order (download done/failed, update

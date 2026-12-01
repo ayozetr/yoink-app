@@ -37,8 +37,11 @@ class App : Application() {
                 android.content.res.Configuration.UI_MODE_NIGHT_YES,
         )
         // Restore saved preferences (theme, download defaults) into the UI.
-        val savedPrefs = getSharedPreferences("yoink", Context.MODE_PRIVATE).getString("prefs", null)
+        val yoinkPrefs = getSharedPreferences("yoink", Context.MODE_PRIVATE)
+        val savedPrefs = yoinkPrefs.getString("prefs", null)
         if (!savedPrefs.isNullOrEmpty()) Engine.nativePrefs(savedPrefs)
+        // Restore the aria2c opt-in (and kick off its lazy init if it was on).
+        if (yoinkPrefs.getBoolean("aria2c_enabled", false)) Engine.setAria2c("1")
         // Show the saved download folder (or the default) in Settings.
         Engine.pushDownloadDir()
         // Restore the localized notification strings so a greeting that fires from
@@ -96,6 +99,12 @@ class App : Application() {
 
     companion object {
         lateinit var appContext: Application
+
+        // Whether the app's activity is currently in the foreground. Used to
+        // suppress a finished/failed-download notification the user can already
+        // see on screen (greetings and the update notice still show regardless).
+        @Volatile
+        var inForeground = false
 
         // Note a successful yt-dlp update, so the startup one waits a day.
         fun markYtdlpUpdated(ctx: Context) {

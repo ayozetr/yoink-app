@@ -85,6 +85,8 @@ android {
 dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    // Optional aria2c external downloader (opt-in in Settings, off by default).
+    implementation("io.github.junkfood02.youtubedl-android:aria2c:0.18.1")
 }
 
 // Build the Rust egui/JNI crate with the NDK clang linker and drop the .so into

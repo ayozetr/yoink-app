@@ -14,6 +14,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.yausername.aria2c.Aria2c
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
@@ -841,6 +842,46 @@ object Engine {
         Notifications.setStrings(App.appContext, blob)
     }
 
+    // The aria2c external downloader (opt-in, off by default). Enabling it is
+    // worthwhile for faster/less-throttled downloads but not the default path,
+    // so a download only uses it once its binary has finished initializing;
+    // until then (or if init fails) it falls back to the built-in downloader.
+    @Volatile
+    private var aria2cEnabled = false
+
+    @Volatile
+    private var aria2cReady = false
+
+    // Called from Rust (the "aria2c" toggle, and once at startup with the saved
+    // value). Initializing aria2c extracts its binary, so do it lazily — only the
+    // first time it's switched on — and off the main thread.
+    @JvmStatic
+    fun setAria2c(enabled: String) {
+        aria2cEnabled = enabled == "1"
+        // Persist so it survives a restart (the engine reads it back at startup).
+        try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                .edit().putBoolean("aria2c_enabled", aria2cEnabled).apply()
+        } catch (_: Throwable) {
+        }
+        if (aria2cEnabled && !aria2cReady) {
+            io.execute {
+                try {
+                    Aria2c.getInstance().init(App.appContext)
+                    aria2cReady = true
+                    Log.i("yoink", "aria2c ready")
+                } catch (t: Throwable) {
+                    Log.w("yoink", "aria2c init failed; using the built-in downloader", t)
+                }
+            }
+        }
+    }
+
+    // The yt-dlp option that routes a download through aria2c, or null when it's
+    // off or not ready yet (so the download quietly uses the built-in downloader).
+    private fun aria2cOption(): String? =
+        if (aria2cEnabled && aria2cReady) "libaria2c.so" else null
+
     // Download the update APK to the cache dir (https only, size-capped).
     private fun downloadApk(url: String): File? {
         if (!url.startsWith("https://")) return null
@@ -1268,6 +1309,7 @@ object Engine {
             // network blip instead of failing the item.
             req.addOption("--retries", "10")
             req.addOption("--fragment-retries", "10")
+            aria2cOption()?.let { req.addOption("--downloader", it) }
             PoTokenMinter.extractorArgs(App.appContext, poToken, url)?.let {
                 req.addOption("--extractor-args", it)
             }
@@ -1466,6 +1508,7 @@ object Engine {
             req.addOption("-o", tmp.absolutePath + "/%(title)s.%(ext)s")
             req.addOption("--retries", "10")
             req.addOption("--fragment-retries", "10")
+            aria2cOption()?.let { req.addOption("--downloader", it) }
             // The source is a YouTube video, so attach the PO token too.
             PoTokenMinter.youtubeArgs(App.appContext, poToken)?.let {
                 req.addOption("--extractor-args", it)

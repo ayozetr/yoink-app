@@ -103,6 +103,10 @@ pub struct YoinkApp {
     pub fetch_lyrics: bool,
     /// Cut SponsorBlock segments (video sponsors / non-music audio parts).
     pub sponsorblock: bool,
+    /// Route downloads through the aria2c external downloader (Android only,
+    /// opt-in, off by default). Kotlin persists the same flag and restores it at
+    /// startup, so no startup push is needed from here.
+    pub aria2c: bool,
     pub check_updates: bool,
     /// Let the app post system notifications (a finished download, a new version).
     /// Android backs it with a channel + POST_NOTIFICATIONS; other platforms
@@ -220,6 +224,7 @@ impl Default for YoinkApp {
             music_folders: true,
             fetch_lyrics: true,
             sponsorblock: false,
+            aria2c: false,
             check_updates: true,
             notifications: true,
             notif_lang: None,
@@ -298,6 +303,7 @@ impl YoinkApp {
             self.normalize_lufs.to_string(),
             b(self.notifications).to_string(),
             b(self.sponsorblock).to_string(),
+            b(self.aria2c).to_string(),
         ]
         .join("\u{1f}")
     }
@@ -360,6 +366,7 @@ impl YoinkApp {
         }
         self.notifications = bool_at(15, self.notifications);
         self.sponsorblock = bool_at(16, self.sponsorblock);
+        self.aria2c = bool_at(17, self.aria2c);
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -1781,6 +1788,14 @@ impl YoinkApp {
             help_toggle(ui, &pal, tl(self.lang, "set.lyrics"), tl(self.lang, "m.set.lyrics_help"), &mut self.fetch_lyrics);
             card_divider(ui, &pal);
             help_toggle(ui, &pal, tl(self.lang, "set.sponsorblock"), tl(self.lang, "m.set.sponsorblock_help"), &mut self.sponsorblock);
+            card_divider(ui, &pal);
+            // aria2c external downloader (opt-in). Toggling it tells the engine to
+            // enable it (and lazily fetch its binary the first time).
+            let aria2c_before = self.aria2c;
+            help_toggle(ui, &pal, tl(self.lang, "set.aria2c"), tl(self.lang, "m.set.aria2c_help"), &mut self.aria2c);
+            if self.aria2c != aria2c_before {
+                engine.set_aria2c(self.aria2c);
+            }
         });
 
         // yt-dlp: the platform's own copy (Android), when it reports one.

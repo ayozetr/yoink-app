@@ -156,6 +156,9 @@ impl DownloadEngine for JniEngine {
     fn set_notifications(&self, on: bool) {
         call_engine_string(if on { "1" } else { "0" }, "setNotifications");
     }
+    fn set_aria2c(&self, on: bool) {
+        call_engine_string(if on { "1" } else { "0" }, "setAria2c");
+    }
     fn set_notification_strings(&self, blob: &str) {
         call_engine_string(blob, "setNotificationStrings");
     }
