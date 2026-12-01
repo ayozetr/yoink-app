@@ -992,23 +992,26 @@ impl YoinkApp {
             if cfg!(target_os = "android") {
                 ui.add_space(4.0);
                 ui.separator();
-                let label = tl(self.lang, "field.trim");
                 let end_hint = tl(self.lang, "field.trim_end_hint");
-                row(ui, label, |ui| {
-                    ui.horizontal(|ui| {
-                        let w = 54.0;
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.trim_start_str)
-                                .hint_text("0:00")
-                                .desired_width(w),
-                        );
-                        ui.label("–");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.trim_end_str)
-                                .hint_text(end_hint)
-                                .desired_width(w),
-                        );
-                    });
+                // A plain left-to-right row (label, start, –, end) so the fields
+                // read in order; `row` is right-to-left and would reverse them.
+                ui.horizontal(|ui| {
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(tl(self.lang, "field.trim")).size(15.0));
+                    let w = 54.0;
+                    let right = ui.available_width();
+                    ui.add_space((right - (w * 2.0 + 24.0)).max(8.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.trim_start_str)
+                            .hint_text("0:00")
+                            .desired_width(w),
+                    );
+                    ui.label("–");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.trim_end_str)
+                            .hint_text(end_hint)
+                            .desired_width(w),
+                    );
                 });
             }
         }

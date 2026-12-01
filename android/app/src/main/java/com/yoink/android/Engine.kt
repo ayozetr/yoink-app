@@ -1062,6 +1062,7 @@ object Engine {
         enqueueLink(spec)
     }
 
+    @JvmStatic
     fun requestInfo(url: String) {
         meta.execute {
             if (!isHttpUrl(url)) {
