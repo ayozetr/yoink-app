@@ -176,6 +176,11 @@ pub struct YoinkApp {
     /// good defaults (best quality, MP4/MP3, H.264) cover the common case, so it
     /// starts closed; not persisted, so every session starts tidy.
     show_advanced: bool,
+    /// Optional trim window, as the user typed it ("m:ss", "h:mm:ss" or plain
+    /// seconds); empty means no bound on that end. Parsed to seconds for the
+    /// request. Android only (yt-dlp `--download-sections`); not persisted.
+    trim_start_str: String,
+    trim_end_str: String,
     /// The theme the engine was last told about (`theme_changed`).
     told_dark: Option<bool>,
     /// When "Add to queue" was last tapped, for its brief confirmation.
@@ -270,6 +275,8 @@ impl Default for YoinkApp {
             hist_confirm_clear: false,
             clear_armed_at: None,
             show_advanced: false,
+            trim_start_str: String::new(),
+            trim_end_str: String::new(),
             card_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
             told_dark: None,
@@ -980,6 +987,30 @@ impl YoinkApp {
                     );
                 }
             }
+            // Trim to a time window (Android only; yt-dlp --download-sections).
+            // Both blank = whole file, so it never touches a normal download.
+            if cfg!(target_os = "android") {
+                ui.add_space(4.0);
+                ui.separator();
+                let label = tl(self.lang, "field.trim");
+                let end_hint = tl(self.lang, "field.trim_end_hint");
+                row(ui, label, |ui| {
+                    ui.horizontal(|ui| {
+                        let w = 54.0;
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.trim_start_str)
+                                .hint_text("0:00")
+                                .desired_width(w),
+                        );
+                        ui.label("–");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.trim_end_str)
+                                .hint_text(end_hint)
+                                .desired_width(w),
+                        );
+                    });
+                });
+            }
         }
 
         ui.add_space(16.0);
@@ -1006,6 +1037,10 @@ impl YoinkApp {
         if download || enqueue {
             let req = self.download_request();
             engine.start_download(&req);
+            // A trim window is specific to this video, not a sticky default like
+            // quality/codec, so clear it once the download is on its way.
+            self.trim_start_str.clear();
+            self.trim_end_str.clear();
             if download {
                 self.tab = Tab::Cola;
             } else {
@@ -1034,7 +1069,27 @@ impl YoinkApp {
             music_folders: self.music_folders,
             normalize_lufs: self.normalize_audio.then_some(self.normalize_lufs),
             sponsorblock: self.sponsorblock,
+            trim_start: Self::parse_time(&self.trim_start_str),
+            trim_end: Self::parse_time(&self.trim_end_str),
         }
+    }
+
+    /// Parse a user-typed timestamp into whole seconds: plain seconds ("90"),
+    /// "m:ss", or "h:mm:ss". Blank or malformed input yields `None` (no bound).
+    fn parse_time(s: &str) -> Option<i32> {
+        let s = s.trim();
+        if s.is_empty() {
+            return None;
+        }
+        let mut secs: i32 = 0;
+        for part in s.split(':') {
+            let n: i32 = part.trim().parse().ok()?;
+            if n < 0 {
+                return None;
+            }
+            secs = secs.checked_mul(60)?.checked_add(n)?;
+        }
+        Some(secs)
     }
 
     /// Search mode: a YouTube/SoundCloud source toggle, a debounced live search,

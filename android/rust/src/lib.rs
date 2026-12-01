@@ -743,7 +743,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZIZLjava/lang/String;)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZIZLjava/lang/String;II)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -760,6 +760,9 @@ fn trigger_download(req: &DownloadRequest) {
             JValue::Int(req.normalize_lufs.unwrap_or(0)),
             JValue::Bool(req.sponsorblock as jboolean),
             JValue::Object(&vcodec),
+            // Trim window in seconds; -1 on either end means "no bound".
+            JValue::Int(req.trim_start.unwrap_or(-1)),
+            JValue::Int(req.trim_end.unwrap_or(-1)),
         ],
     );
     if res.is_err() {

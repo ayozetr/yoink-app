@@ -1256,6 +1256,8 @@ object Engine {
         normalizeLufs: Int, // 0: leave the loudness as it is
         sponsorBlock: Boolean,
         videoCodec: String,
+        trimStart: Int, // seconds; -1 = no bound
+        trimEnd: Int, // seconds; -1 = no bound
     ) {
         // Everything needed to run this download again (retry, or after a
         // restart), with what its analysis said about the link.
@@ -1277,6 +1279,8 @@ object Engine {
                 .put("musicFolders", musicFolders)
                 .put("normalizeLufs", normalizeLufs)
                 .put("sponsorBlock", sponsorBlock)
+                .put("trimStart", trimStart)
+                .put("trimEnd", trimEnd)
                 .put("title", info?.title ?: "")
                 .put("uploader", info?.uploader ?: "")
                 .put("thumb", info?.thumb ?: ""),
@@ -1398,6 +1402,9 @@ object Engine {
         val musicFolders = spec.optBoolean("musicFolders")
         val normalizeLufs = spec.optInt("normalizeLufs")
         val sponsorBlock = spec.optBoolean("sponsorBlock")
+        val trimStart = spec.optInt("trimStart", -1) // seconds; -1 = no bound
+        val trimEnd = spec.optInt("trimEnd", -1)
+        val trimming = trimStart >= 0 || trimEnd >= 0
         val uploader = spec.optString("uploader").ifEmpty { infoCache[url]?.uploader.orEmpty() }
         val thumb = spec.optString("thumb").ifEmpty { infoCache[url]?.thumb.orEmpty() }
         Queue.running(queued)
@@ -1413,7 +1420,9 @@ object Engine {
             // network blip instead of failing the item.
             req.addOption("--retries", "10")
             req.addOption("--fragment-retries", "10")
-            aria2cOption()?.let { req.addOption("--downloader", it) }
+            // aria2c can't fetch a byte range for --download-sections, so when
+            // trimming we stay on the default downloader (ffmpeg does the cut).
+            if (!trimming) aria2cOption()?.let { req.addOption("--downloader", it) }
             PoTokenMinter.extractorArgs(App.appContext, poToken, url)?.let {
                 req.addOption("--extractor-args", it)
             }
@@ -1453,6 +1462,14 @@ object Engine {
                     "--sponsorblock-remove",
                     if (audioOnly) "music_offtopic" else "sponsor,selfpromo,interaction",
                 )
+            }
+            // Trim to a time window (opt-in; both unset = whole file). yt-dlp cuts
+            // with ffmpeg at the nearest keyframes (fast, no re-encode). Seconds;
+            // an unset end becomes "inf" (to the end).
+            if (trimming) {
+                val from = if (trimStart >= 0) trimStart else 0
+                val to = if (trimEnd >= 0) trimEnd.toString() else "inf"
+                req.addOption("--download-sections", "*$from-$to")
             }
             Log.i(
                 "yoink",

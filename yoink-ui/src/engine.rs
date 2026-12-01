@@ -142,6 +142,11 @@ pub struct DownloadRequest<'a> {
     /// Cut SponsorBlock segments (sponsors from video, non-music parts from
     /// audio) via yt-dlp + ffmpeg (Android only).
     pub sponsorblock: bool,
+    /// Trim the result to a time window, in whole seconds from the start, or
+    /// `None` for no bound on that end (Android only; via yt-dlp
+    /// `--download-sections`). `trim_start` defaults to 0 when only an end is set.
+    pub trim_start: Option<i32>,
+    pub trim_end: Option<i32>,
 }
 
 /// A platform's download engine, as the shared UI sees it.
