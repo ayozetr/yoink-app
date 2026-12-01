@@ -50,7 +50,7 @@
             android:exported="true"
             android:theme="@style/ShareDialogTheme"
             android:excludeFromRecents="true"
-            android:taskAffinity=""
+            android:resizeableActivity="false"
             android:configChanges="orientation|keyboardHidden|screenSize|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

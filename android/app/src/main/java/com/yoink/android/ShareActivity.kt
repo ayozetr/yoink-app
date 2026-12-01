@@ -26,6 +26,9 @@ class ShareActivity : Activity() {
     private var audioOnly = true
     private val io = Executors.newSingleThreadExecutor()
 
+    @Volatile
+    private var thumbShown = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         url = extractUrl(intent)
@@ -42,7 +45,17 @@ class ShareActivity : Activity() {
         findViewById<Button>(R.id.share_download).setOnClickListener { startDownload() }
         findViewById<Button>(R.id.share_open).setOnClickListener { openInApp() }
 
+        // For a YouTube link the thumbnail URL is derivable from the video id, so
+        // show the cover at once instead of waiting for the full analyze.
+        youtubeThumb(url)?.let { loadThumb(it) }
         analyze()
+    }
+
+    // The hqdefault thumbnail for a YouTube video id pulled from the URL, or null.
+    private fun youtubeThumb(u: String): String? {
+        val id = Regex("""(?:v=|/shorts/|/embed/|youtu\.be/)([A-Za-z0-9_-]{11})""")
+            .find(u)?.groupValues?.getOrNull(1) ?: return null
+        return "https://i.ytimg.com/vi/$id/hqdefault.jpg"
     }
 
     private fun extractUrl(intent: Intent?): String {
@@ -74,18 +87,19 @@ class ShareActivity : Activity() {
     private fun analyze() {
         Engine.analyzeForShare(url) { ok, title, thumb ->
             runOnUiThread {
+                if (isFinishing) return@runOnUiThread
                 findViewById<TextView>(R.id.share_label).text =
                     if (ok) title.ifEmpty { url } else getString(R.string.share_failed)
+                // The preview is ready once the title is in; drop the spinner.
+                // The cover, if it isn't shown yet, fills in when its load ends.
+                if (!thumbShown) findViewById<ProgressBar>(R.id.share_spinner).visibility = View.GONE
             }
-            if (ok && thumb.isNotEmpty()) {
-                loadThumb(thumb)
-            } else {
-                runOnUiThread { findViewById<ProgressBar>(R.id.share_spinner).visibility = View.GONE }
-            }
+            if (ok && thumb.isNotEmpty() && !thumbShown) loadThumb(thumb)
         }
     }
 
     private fun loadThumb(thumbUrl: String) {
+        if (thumbShown) return
         io.execute {
             val bmp = try {
                 val c = (URL(thumbUrl).openConnection() as HttpURLConnection).apply {
@@ -97,9 +111,10 @@ class ShareActivity : Activity() {
                 null
             }
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
+                if (isFinishing || thumbShown || bmp == null) return@runOnUiThread
+                findViewById<ImageView>(R.id.share_thumb).setImageBitmap(bmp)
                 findViewById<ProgressBar>(R.id.share_spinner).visibility = View.GONE
-                if (bmp != null) findViewById<ImageView>(R.id.share_thumb).setImageBitmap(bmp)
+                thumbShown = true
             }
         }
     }
