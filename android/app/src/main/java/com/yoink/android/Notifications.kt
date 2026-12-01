@@ -8,9 +8,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
+import java.util.Calendar
 import java.util.concurrent.atomic.AtomicInteger
 
 // System notifications for a finished/failed download and a newer release. The
@@ -33,15 +32,45 @@ object Notifications {
     @Volatile private var sDownloadFailed = "Descarga fallida"
     @Volatile private var sUpdateTitle = "Nueva versión"
     @Volatile private var sUpdateBody = "Toca para actualizar Yoink"
+    @Volatile private var sNewYearTitle = "¡Feliz año nuevo!"
+    @Volatile private var sNewYearBody = "El equipo de Yoink te desea un gran {year} 🎉"
+    @Volatile private var sLunarTitle = "新年快乐！"
+    @Volatile private var sLunarBody = "Yoink 团队祝你新春快乐，万事如意！🎉"
+    // Whether the app is in Chinese, so the Lunar New Year greeting also applies.
+    @Volatile var chinese = false
+        private set
 
     // Fed by Engine.setNotificationStrings: a U+001F-joined list from the UI, in
-    // the order the Rust side builds it (done, failed, update title, update body).
-    fun setStrings(blob: String) {
+    // the order the Rust side builds it (done, failed, update title/body, new
+    // year title/body, lunar title/body, is-Chinese flag). Persisted so a
+    // notification that fires from a cold process (the New Year alarm) still
+    // reads in the user's language, then the lunar alarm is re-evaluated.
+    fun setStrings(ctx: Context, blob: String) {
+        parse(blob)
+        ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+            .edit().putString("notif_strings", blob).apply()
+        NewYearReceiver.scheduleLunar(ctx)
+    }
+
+    // Restore the persisted strings into memory (App.onCreate, before any
+    // notification can fire without the UI having run this process).
+    fun loadStrings(ctx: Context) {
+        ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+            .getString("notif_strings", null)
+            ?.let { parse(it) }
+    }
+
+    private fun parse(blob: String) {
         val f = blob.split('\u001f')
         f.getOrNull(0)?.takeIf { it.isNotEmpty() }?.let { sDownloadDone = it }
         f.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { sDownloadFailed = it }
         f.getOrNull(2)?.takeIf { it.isNotEmpty() }?.let { sUpdateTitle = it }
         f.getOrNull(3)?.takeIf { it.isNotEmpty() }?.let { sUpdateBody = it }
+        f.getOrNull(4)?.takeIf { it.isNotEmpty() }?.let { sNewYearTitle = it }
+        f.getOrNull(5)?.takeIf { it.isNotEmpty() }?.let { sNewYearBody = it }
+        f.getOrNull(6)?.takeIf { it.isNotEmpty() }?.let { sLunarTitle = it }
+        f.getOrNull(7)?.takeIf { it.isNotEmpty() }?.let { sLunarBody = it }
+        chinese = f.getOrNull(8) == "1"
     }
 
     fun enabled(ctx: Context): Boolean =
@@ -50,18 +79,6 @@ object Notifications {
     fun setEnabled(ctx: Context, on: Boolean) {
         ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
             .edit().putBoolean("notifications", on).apply()
-    }
-
-    // The Yoink logo as the notification's large icon (the colorful badge on the
-    // right), decoded once.
-    @Volatile private var logo: Bitmap? = null
-    private fun largeIcon(ctx: Context): Bitmap? {
-        logo?.let { return it }
-        return try {
-            BitmapFactory.decodeResource(ctx.resources, R.drawable.yoink_logo)?.also { logo = it }
-        } catch (_: Throwable) {
-            null
-        }
     }
 
     private fun ensureChannel(ctx: Context) {
@@ -104,7 +121,6 @@ object Notifications {
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)
-        largeIcon(ctx)?.let { builder.setLargeIcon(it) }
         contentIntent(ctx, showUpdate)?.let { builder.setContentIntent(it) }
         try {
             mgr.notify(nextId.getAndIncrement(), builder.build())
@@ -123,5 +139,38 @@ object Notifications {
 
     fun updateAvailable(ctx: Context, version: String) {
         post(ctx, "$sUpdateTitle $version", sUpdateBody, true)
+    }
+
+    // The Gregorian New Year greeting (fired by NewYearReceiver around 23:55 on
+    // Dec 31). The year comes from the phone's own clock, shown at most once per
+    // new year. In December the coming year is current+1; if the alarm slips a
+    // few minutes past midnight we're already in January, so current year is it.
+    fun newYear(ctx: Context) {
+        loadStrings(ctx)
+        val cal = Calendar.getInstance()
+        val year = if (cal.get(Calendar.MONTH) == Calendar.DECEMBER) {
+            cal.get(Calendar.YEAR) + 1
+        } else {
+            cal.get(Calendar.YEAR)
+        }
+        val prefs = ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+        if (prefs.getInt("newyear_shown", 0) == year) return
+        post(ctx, sNewYearTitle, sNewYearBody.replace("{year}", year.toString()), false)
+        prefs.edit().putInt("newyear_shown", year).apply()
+    }
+
+    // The Lunar New Year (春节) greeting, only for a Chinese-language app. Fired by
+    // NewYearReceiver on the eve of the lunar new year; shown at most once a year
+    // (keyed by the Gregorian year it lands in).
+    fun lunarNewYear(ctx: Context) {
+        loadStrings(ctx)
+        if (!chinese) return
+        // The lunar new year (and its eve) always falls in late Jan / Feb, so the
+        // Gregorian year is a stable once-a-year key either side of midnight.
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val prefs = ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+        if (prefs.getInt("lunar_shown", 0) == year) return
+        post(ctx, sLunarTitle, sLunarBody, false)
+        prefs.edit().putInt("lunar_shown", year).apply()
     }
 }

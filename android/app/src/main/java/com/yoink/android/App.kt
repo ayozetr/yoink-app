@@ -41,6 +41,12 @@ class App : Application() {
         if (!savedPrefs.isNullOrEmpty()) Engine.nativePrefs(savedPrefs)
         // Show the saved download folder (or the default) in Settings.
         Engine.pushDownloadDir()
+        // Restore the localized notification strings so a greeting that fires from
+        // a cold process (the New Year alarm) reads in the user's language.
+        Notifications.loadStrings(this)
+        // Arm (or re-arm) the New Year greetings (Gregorian always; Lunar if the
+        // app is in Chinese) for their next dates.
+        NewYearReceiver.scheduleAll(this)
         Thread {
             try {
                 YoutubeDL.getInstance().init(this)

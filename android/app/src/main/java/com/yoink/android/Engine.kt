@@ -819,7 +819,7 @@ object Engine {
     // strings in the UI's language, so a notification reads in the user's tongue.
     @JvmStatic
     fun setNotificationStrings(blob: String) {
-        Notifications.setStrings(blob)
+        Notifications.setStrings(App.appContext, blob)
     }
 
     // Download the update APK to the cache dir (https only, size-capped).

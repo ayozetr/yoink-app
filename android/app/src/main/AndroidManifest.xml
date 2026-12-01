@@ -50,5 +50,10 @@
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />
+
+        <!-- Posts the New Year greeting when its alarm fires (Dec 31 ~23:55). -->
+        <receiver
+            android:name=".NewYearReceiver"
+            android:exported="false" />
     </application>
 </manifest>
