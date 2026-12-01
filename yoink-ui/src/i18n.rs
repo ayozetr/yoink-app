@@ -224,6 +224,8 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("m.folder.use", En) => "Use this folder",
         ("action.cancel", Es) => "Cancelar",
         ("action.cancel", En) => "Cancel",
+        ("action.back", Es) => "Volver",
+        ("action.back", En) => "Back",
         ("m.update.available", Es) => "Nueva versión",
         ("m.update.available", En) => "New version",
         ("m.update.action", Es) => "Actualizar",

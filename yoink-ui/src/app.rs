@@ -149,6 +149,10 @@ pub struct YoinkApp {
     /// a download folder without launching a system picker — that crashes the
     /// NativeActivity). `None` means the normal screens are shown.
     browse: Option<String>,
+    /// When set, the in-app legal reader is open, as `(title i18n key, body)` for
+    /// the Terms of Use / open-source licenses, filled from the bundled Markdown
+    /// (same text as the desktop's modals). `None` means it's closed.
+    legal: Option<(&'static str, &'static str)>,
     /// Where a touch press began (position + time), to detect a left/right swipe
     /// that moves between tabs.
     swipe_start: Option<(egui::Pos2, f64)>,
@@ -211,6 +215,7 @@ impl Default for YoinkApp {
             searching: false,
             prefs_snapshot: String::new(),
             browse: None,
+            legal: None,
             swipe_start: None,
             update_checked: false,
             update_version: None,
@@ -505,7 +510,9 @@ impl YoinkApp {
                     ui.add_space(margin);
                     ui.vertical(|ui| {
                         ui.set_max_width(col);
-                        if self.browse.is_some() {
+                        if let Some((title_key, body)) = self.legal {
+                            self.legal_view(ui, title_key, body);
+                        } else if self.browse.is_some() {
                             self.folder_browser(ui, engine);
                         } else {
                             match self.tab {
@@ -524,8 +531,8 @@ impl YoinkApp {
         // End events (which carry explicit positions, so a one-frame fling still
         // has a real delta) and switch on a quick, mostly-horizontal drag past a
         // threshold; taps, vertical scrolls and slow drags are ignored. Disabled
-        // while the folder browser is open.
-        if self.browse.is_none() {
+        // while the folder browser or the legal reader is open.
+        if self.browse.is_none() && self.legal.is_none() {
             let mut start_pos = None;
             let mut end_pos = None;
             let time = ui.input(|i| {
@@ -1658,20 +1665,11 @@ impl YoinkApp {
             section(ui, "YT-DLP");
             settings_card(ui, &pal, |ui| {
                 let status = engine.ytdlp_status();
-                let busy = status == "updating" || status == "clearing";
-                let note = match status.as_str() {
-                    "updating" => tl(self.lang, "m.set.updating").to_string(),
-                    "updated" => tl(self.lang, "m.set.updated").to_string(),
-                    "uptodate" => tl(self.lang, "about.uptodate").to_string(),
-                    "failed" => tl(self.lang, "m.cola.failed").to_string(),
-                    _ => String::new(),
-                };
-                let detail = if note.is_empty() { ytdlp.clone() } else { format!("{ytdlp} · {note}") };
-                detail_row(ui, &pal, tl(self.lang, "m.set.version"), &detail, |ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(tl(self.lang, "m.update.action"))).clicked() {
-                        engine.ytdlp_update();
-                    }
-                });
+                let busy = status == "clearing";
+                // yt-dlp ships pinned inside each release and is owner-managed —
+                // the end user never updates it (it could break downloads), so the
+                // version is shown read-only, with no in-app update button.
+                detail_row(ui, &pal, tl(self.lang, "m.set.version"), &ytdlp, |_ui| {});
                 card_divider(ui, &pal);
                 let cache_note = match status.as_str() {
                     "clearing" => tl(self.lang, "m.set.clearing"),
@@ -1690,6 +1688,8 @@ impl YoinkApp {
 
         // App + about.
         section(ui, &tl(self.lang, "m.sec.app").to_uppercase());
+        let mut open_terms = false;
+        let mut open_licenses = false;
         settings_card(ui, &pal, |ui| {
             help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
             card_divider(ui, &pal);
@@ -1700,6 +1700,54 @@ impl YoinkApp {
                     engine.open_url("https://github.com/ayozetr/yoink-app");
                 }
             });
+            card_divider(ui, &pal);
+            // Support the project (Ko-fi), same link as the desktop's About.
+            detail_row(ui, &pal, tl(self.lang, "about.donate"), "ko-fi.com/ayozetr", |ui| {
+                if ui.button("Ko-fi").clicked() {
+                    engine.open_url("https://ko-fi.com/ayozetr");
+                }
+            });
+            card_divider(ui, &pal);
+            // Terms of Use + open-source licenses, as in-app readers.
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui.link(tl(self.lang, "about.terms")).clicked() {
+                    open_terms = true;
+                }
+                ui.add_space(14.0);
+                if ui.link(tl(self.lang, "about.licenses")).clicked() {
+                    open_licenses = true;
+                }
+            });
+            ui.add_space(6.0);
+        });
+        if open_terms {
+            self.legal = Some(("about.terms", DISCLAIMER_MD));
+        } else if open_licenses {
+            self.legal = Some(("about.licenses", LICENSES_MD));
+        }
+        ui.add_space(12.0);
+    }
+
+    /// The in-app legal reader (Android): Terms of Use / open-source licenses,
+    /// rendered from the bundled Markdown with a back control. Shown in place of
+    /// the normal screens while `self.legal` is set.
+    fn legal_view(&mut self, ui: &mut egui::Ui, title_key: &'static str, body: &'static str) {
+        let pal = crate::theme::palette(self.dark);
+        section(ui, &tl(self.lang, title_key).to_uppercase());
+        if ui
+            .add(
+                egui::Button::new(format!("←  {}", tl(self.lang, "action.back")))
+                    .corner_radius(egui::CornerRadius::same(10)),
+            )
+            .clicked()
+        {
+            self.legal = None;
+            return;
+        }
+        ui.add_space(10.0);
+        settings_card(ui, &pal, |ui| {
+            render_legal_md(ui, &pal, body);
         });
         ui.add_space(12.0);
     }
@@ -1869,6 +1917,98 @@ fn help_toggle(ui: &mut egui::Ui, pal: &crate::theme::Palette, label: &str, help
         });
     });
     ui.add_space(8.0);
+}
+
+/// Terms of Use and the open-source licenses, bundled as Markdown — the same
+/// text the desktop shows in its About modals (the dependency list is generated
+/// for the desktop/backend build; close enough for the shared licenses view).
+const DISCLAIMER_MD: &str = include_str!("../../docs/DISCLAIMER.md");
+const LICENSES_MD: &str = include_str!("../../docs/DEPENDENCIES.md");
+
+/// Turn Markdown links `[text](url)` into just their visible `text`, leaving any
+/// other brackets alone. Used by the legal reader so a URL doesn't show raw.
+fn flatten_md_links(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < s.len() {
+        if bytes[i] == b'[' {
+            if let Some(close) = s[i + 1..].find("](") {
+                let text_end = i + 1 + close;
+                if let Some(paren) = s[text_end + 2..].find(')') {
+                    out.push_str(&s[i + 1..text_end]);
+                    i = text_end + 2 + paren + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Render a small subset of Markdown (headings, bullets, rules, emphasis) for
+/// the legal reader, mirroring the desktop's `render_markdown`. Uses the
+/// "semibold" font family (registered by the Android font setup) for emphasis.
+fn render_legal_md(ui: &mut egui::Ui, pal: &crate::theme::Palette, body: &str) {
+    let semibold = FontFamily::Name("semibold".into());
+    // Drop the inline markers we don't style, so they don't show raw: flatten
+    // `[text](url)` links to their text, then strip bold/italic/code markers.
+    let clean = |s: &str| flatten_md_links(s).replace("**", "").replace(['*', '`'], "");
+    // Join soft-wrapped lines of a paragraph so egui re-wraps to the panel width.
+    let mut para = String::new();
+    let semi = semibold.clone();
+    let flush = |ui: &mut egui::Ui, para: &mut String| {
+        if para.is_empty() {
+            return;
+        }
+        let t = para.trim();
+        if t.len() > 4 && t.starts_with("**") && t.ends_with("**") {
+            ui.label(RichText::new(clean(t)).family(semi.clone()).color(pal.fg));
+        } else {
+            ui.label(RichText::new(clean(t)).color(pal.fg_dim));
+        }
+        para.clear();
+    };
+    for line in body.lines() {
+        let t = line.trim();
+        let is_rule = t.len() >= 3
+            && (t.bytes().all(|c| c == b'-')
+                || t.bytes().all(|c| c == b'_')
+                || t.bytes().all(|c| c == b'*'));
+        if t.is_empty() {
+            flush(ui, &mut para);
+            ui.add_space(4.0);
+        } else if is_rule {
+            flush(ui, &mut para);
+            ui.add_space(7.0);
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+            ui.painter().hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0, pal.line));
+            ui.add_space(7.0);
+        } else if let Some(h) = t.strip_prefix("## ").or_else(|| t.strip_prefix("### ")) {
+            flush(ui, &mut para);
+            ui.add_space(6.0);
+            ui.label(RichText::new(clean(h)).family(semibold.clone()).color(pal.fg));
+            ui.add_space(2.0);
+        } else if let Some(h) = t.strip_prefix("# ") {
+            flush(ui, &mut para);
+            ui.add_space(6.0);
+            ui.label(RichText::new(clean(h)).size(15.0).family(semibold.clone()).color(pal.fg));
+            ui.add_space(2.0);
+        } else if let Some(b) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            flush(ui, &mut para);
+            ui.label(RichText::new(format!("•  {}", clean(b))).color(pal.fg_dim));
+        } else {
+            if !para.is_empty() {
+                para.push(' ');
+            }
+            para.push_str(t);
+        }
+    }
+    flush(ui, &mut para);
 }
 
 /// An uppercase section header for the settings list.
