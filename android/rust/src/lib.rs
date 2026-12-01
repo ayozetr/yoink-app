@@ -34,6 +34,9 @@ static INSETS_PX: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 /// pushed from `MainActivity` on ACTION_SEND and consumed by the UI on the next
 /// frame. `None` once there is nothing pending.
 static SHARED_URL: Mutex<Option<String>> = Mutex::new(None);
+/// A URL auto-detected on the clipboard (opt-in), a soft suggestion the UI uses
+/// only when the Inicio bar is empty. Separate from SHARED_URL (a share jumps).
+static CLIPBOARD_URL: Mutex<Option<String>> = Mutex::new(None);
 /// The egui context, cached at startup so a share that arrives while the app is
 /// idle in the foreground can wake the UI (`request_repaint`) to consume it.
 static CTX: OnceLock<egui::Context> = OnceLock::new();
@@ -158,6 +161,12 @@ impl DownloadEngine for JniEngine {
     }
     fn set_aria2c(&self, on: bool) {
         call_engine_string(if on { "1" } else { "0" }, "setAria2c");
+    }
+    fn set_clipboard_detect(&self, on: bool) {
+        call_engine_string(if on { "1" } else { "0" }, "setClipboardDetect");
+    }
+    fn take_clipboard(&self) -> Option<String> {
+        CLIPBOARD_URL.lock().ok().and_then(|mut g| g.take())
     }
     fn set_notification_strings(&self, blob: &str) {
         call_engine_string(blob, "setNotificationStrings");
@@ -350,6 +359,31 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSharedUrl<'l>(
     // The app may be idle in the foreground (no animation running), so nudge the
     // UI to render a frame and pick the URL up. (On a cold-start share the
     // context isn't set yet; the first frame consumes the URL regardless.)
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin (`MainActivity.onResume`, when clipboard detection is on)
+/// with a URL found on the clipboard. Stashed as a soft suggestion the UI uses
+/// to prefill the Inicio bar only if it's empty (unlike a share, which jumps).
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeClipboardSuggestion<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    url: JString<'l>,
+) {
+    let text: String = match env.get_string(&url) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    if let Ok(mut g) = CLIPBOARD_URL.lock() {
+        *g = Some(text);
+    }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
     }

@@ -4,6 +4,9 @@ package com.yoink.android
 
 import android.Manifest
 import android.app.NativeActivity
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -11,7 +14,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 
 // A thin NativeActivity subclass whose only job is the "Compartir a Yoink" flow:
 // read the URL from an ACTION_SEND intent and hand it to the Rust UI. egui still
@@ -73,6 +79,32 @@ class MainActivity : NativeActivity() {
         // so its notification is suppressed while we're in the foreground.
         App.inForeground = true
         pushDarkMode(resources.configuration)
+        peekClipboard()
+    }
+
+    // With "detect copied links" on, peek at the clipboard when we come to the
+    // foreground and, if it holds a new http(s) link, offer it to the UI (which
+    // prefills the Inicio bar only if it's empty). Posted so the window has focus
+    // (Android only lets the focused app read the clipboard). Checking the clip's
+    // description first avoids reading text we don't need.
+    private fun peekClipboard() {
+        if (!App.clipboardDetect) return
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                if (!cm.hasPrimaryClip()) return@post
+                val desc = cm.primaryClipDescription
+                if (desc == null || !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return@post
+                val text = cm.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: return@post
+                val url = Regex("""https?://\S+""").find(text)?.value ?: return@post
+                if (url == App.lastClipboardUrl) return@post
+                App.lastClipboardUrl = url
+                Engine.nativeClipboardSuggestion(url)
+            } catch (t: Throwable) {
+                Log.w("yoink", "peekClipboard failed", t)
+            }
+        }
     }
 
     override fun onPause() {

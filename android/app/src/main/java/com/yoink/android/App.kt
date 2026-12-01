@@ -42,6 +42,8 @@ class App : Application() {
         if (!savedPrefs.isNullOrEmpty()) Engine.nativePrefs(savedPrefs)
         // Restore the aria2c opt-in (and kick off its lazy init if it was on).
         if (yoinkPrefs.getBoolean("aria2c_enabled", false)) Engine.setAria2c("1")
+        // Restore the "detect copied links" opt-in, so onResume knows to peek.
+        clipboardDetect = yoinkPrefs.getBoolean("clipboard_detect", false)
         // Show the saved download folder (or the default) in Settings.
         Engine.pushDownloadDir()
         // Restore the localized notification strings so a greeting that fires from
@@ -105,6 +107,17 @@ class App : Application() {
         // see on screen (greetings and the update notice still show regardless).
         @Volatile
         var inForeground = false
+
+        // Whether to auto-detect a copied link on resume (opt-in). Persisted in
+        // SharedPreferences ("clipboard_detect"), restored above, kept in sync by
+        // Engine.setClipboardDetect.
+        @Volatile
+        var clipboardDetect = false
+
+        // The last clipboard URL we auto-suggested, so onResume doesn't re-offer
+        // the same link every time the app comes back to the foreground.
+        @Volatile
+        var lastClipboardUrl: String? = null
 
         // Note a successful yt-dlp update, so the startup one waits a day.
         fun markYtdlpUpdated(ctx: Context) {

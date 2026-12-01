@@ -69,6 +69,11 @@ object Engine {
     @JvmStatic
     external fun nativeSharedUrl(url: String)
 
+    // Hands the Rust UI a URL found on the clipboard (opt-in auto-detect, from
+    // MainActivity.onResume); the UI prefills Inicio only if the bar is empty.
+    @JvmStatic
+    external fun nativeClipboardSuggestion(url: String)
+
     // Hands the Rust UI a finished metadata lookup. On failure ok=false and
     // title carries the error message (see requestInfo).
     @JvmStatic
@@ -881,6 +886,19 @@ object Engine {
     // off or not ready yet (so the download quietly uses the built-in downloader).
     private fun aria2cOption(): String? =
         if (aria2cEnabled && aria2cReady) "libaria2c.so" else null
+
+    // Called from Rust (the "detect copied links" toggle, and once at startup with
+    // the saved value). Persist it so MainActivity.onResume knows whether to peek
+    // at the clipboard.
+    @JvmStatic
+    fun setClipboardDetect(enabled: String) {
+        App.clipboardDetect = enabled == "1"
+        try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                .edit().putBoolean("clipboard_detect", App.clipboardDetect).apply()
+        } catch (_: Throwable) {
+        }
+    }
 
     // Download the update APK to the cache dir (https only, size-capped).
     private fun downloadApk(url: String): File? {

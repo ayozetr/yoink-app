@@ -111,6 +111,10 @@ pub struct YoinkApp {
     /// opt-in, off by default). Kotlin persists the same flag and restores it at
     /// startup, so no startup push is needed from here.
     pub aria2c: bool,
+    /// Auto-detect a copied link (Android only, opt-in, off by default): on
+    /// returning to the app, a URL on the clipboard prefills the Inicio bar if
+    /// it's empty. Kotlin persists the same flag and restores it at startup.
+    pub clipboard_detect: bool,
     pub check_updates: bool,
     /// Let the app post system notifications (a finished download, a new version).
     /// Android backs it with a channel + POST_NOTIFICATIONS; other platforms
@@ -242,6 +246,7 @@ impl Default for YoinkApp {
             fetch_lyrics: true,
             sponsorblock: false,
             aria2c: false,
+            clipboard_detect: false,
             check_updates: true,
             notifications: true,
             notif_lang: None,
@@ -325,6 +330,7 @@ impl YoinkApp {
             b(self.sponsorblock).to_string(),
             b(self.aria2c).to_string(),
             self.video_codec.clone(),
+            b(self.clipboard_detect).to_string(),
         ]
         .join("\u{1f}")
     }
@@ -391,6 +397,7 @@ impl YoinkApp {
         if !get(18).is_empty() {
             self.video_codec = get(18).to_string();
         }
+        self.clipboard_detect = bool_at(19, self.clipboard_detect);
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -425,6 +432,14 @@ impl YoinkApp {
         if let Some(blob) = engine.take_prefs() {
             self.apply_prefs(ui.ctx(), &blob);
             self.prefs_snapshot = self.prefs_blob();
+        }
+        // A link auto-detected on the clipboard (opt-in) prefills the Inicio bar,
+        // but only when it's empty, so it never clobbers what you're typing.
+        if let Some(u) = engine.take_clipboard() {
+            if self.url.trim().is_empty() {
+                self.url = u;
+                self.tab = Tab::Inicio;
+            }
         }
         // The System theme follows the system's dark mode as it changes.
         if self.theme_mode == ThemeMode::System {
@@ -1895,6 +1910,17 @@ impl YoinkApp {
             help_toggle(ui, &pal, tl(self.lang, "set.aria2c"), tl(self.lang, "m.set.aria2c_help"), &mut self.aria2c);
             if self.aria2c != aria2c_before {
                 engine.set_aria2c(self.aria2c);
+            }
+            // Auto-detect a copied link and prefill the Inicio bar when it's empty
+            // (Android only — it reuses the platform clipboard on resume; opt-in,
+            // since reading the clipboard shows a system note on Android 12+).
+            if cfg!(target_os = "android") {
+                card_divider(ui, &pal);
+                let clip_before = self.clipboard_detect;
+                help_toggle(ui, &pal, tl(self.lang, "set.clipboard"), tl(self.lang, "m.set.clipboard_help"), &mut self.clipboard_detect);
+                if self.clipboard_detect != clip_before {
+                    engine.set_clipboard_detect(self.clipboard_detect);
+                }
             }
         });
 

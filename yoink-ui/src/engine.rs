@@ -240,6 +240,19 @@ pub trait DownloadEngine {
     /// no-op (that platform has no aria2c).
     fn set_aria2c(&self, _on: bool) {}
 
+    /// Enable/disable auto-detecting a copied link (opt-in, off by default). When
+    /// on, the platform may, on returning to the foreground, read a URL from the
+    /// clipboard and offer it via [`Self::take_clipboard`]. The UI calls this
+    /// whenever the toggle changes. Default: no-op.
+    fn set_clipboard_detect(&self, _on: bool) {}
+
+    /// A URL the platform auto-detected on the clipboard since the last frame
+    /// (only when clipboard detection is on), to prefill the Inicio bar if it's
+    /// empty. Distinct from the paste button and from a share. Default: none.
+    fn take_clipboard(&self) -> Option<String> {
+        None
+    }
+
     /// Push the localized notification strings to the platform, so a system
     /// notification reads in the UI's current language. The `blob` is a
     /// U+001F-joined list in a fixed order (download done/failed, update
