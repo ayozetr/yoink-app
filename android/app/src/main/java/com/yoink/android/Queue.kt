@@ -109,6 +109,21 @@ object Queue {
     @Synchronized
     fun find(id: String): Item? = items.firstOrNull { it.id == id }
 
+    // What's in flight, for the download foreground service: the current item's
+    // title, its percent, whether its bar is indeterminate (resolving / post-
+    // processing vs downloading), and how many are active. Null when idle.
+    class Active(val title: String, val percent: Int, val indeterminate: Boolean, val count: Int)
+
+    @Synchronized
+    fun activeSummary(): Active? {
+        val active = items.filter { it.state.ordinal < State.DONE.ordinal }
+        if (active.isEmpty()) return null
+        val cur = active.firstOrNull { it.state == State.RUNNING || it.state == State.PROCESSING }
+            ?: active.first()
+        val indeterminate = cur.state != State.RUNNING || cur.percent <= 0
+        return Active(cur.title, cur.percent, indeterminate, active.size)
+    }
+
     // The download began (a resolving step or yt-dlp itself).
     @Synchronized
     fun running(item: Item, detail: String = "") {
@@ -289,6 +304,12 @@ object Queue {
         }
         try {
             Engine.nativeQueue(arr.toString())
+        } catch (_: Throwable) {
+        }
+        // Keep the download foreground service in step with the queue: up (with
+        // live progress) while anything is active, gone when the queue is idle.
+        try {
+            DownloadService.sync(App.appContext)
         } catch (_: Throwable) {
         }
     }

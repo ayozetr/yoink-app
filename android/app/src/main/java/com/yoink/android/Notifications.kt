@@ -39,6 +39,7 @@ object Notifications {
     @Volatile private var sLunarBody = "Yoink 团队祝你新春快乐，万事如意！🎉"
     @Volatile private var sDiwaliTitle = "दिवाली की शुभकामनाएं!"
     @Volatile private var sDiwaliBody = "Yoink टीम की ओर से आपको दिवाली की हार्दिक शुभकामनाएं 🎉✨"
+    @Volatile private var sDownloading = "Descargando"
     // Whether the Lunar New Year (Chinese/Korean) and Diwali (Hindi) greetings
     // also apply, by the app's language.
     @Volatile var lunarApplies = false
@@ -81,6 +82,7 @@ object Notifications {
         f.getOrNull(9)?.takeIf { it.isNotEmpty() }?.let { sDiwaliBody = it }
         lunarApplies = f.getOrNull(10) == "1"
         diwaliApplies = f.getOrNull(11) == "1"
+        f.getOrNull(12)?.takeIf { it.isNotEmpty() }?.let { sDownloading = it }
     }
 
     fun enabled(ctx: Context): Boolean =
@@ -99,6 +101,57 @@ object Notifications {
                 mgr.createNotificationChannel(ch)
             }
         }
+    }
+
+    // A quiet, low-importance channel for the ongoing download-progress
+    // notification (the foreground service), so it doesn't buzz on every update.
+    private const val PROGRESS_CHANNEL_ID = "yoink_progress"
+
+    private fun ensureProgressChannel(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
+            if (mgr.getNotificationChannel(PROGRESS_CHANNEL_ID) == null) {
+                val ch = NotificationChannel(PROGRESS_CHANNEL_ID, "Yoink", NotificationManager.IMPORTANCE_LOW)
+                ch.setShowBadge(false)
+                mgr.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    // The ongoing "downloading" notification shown by DownloadService while the
+    // queue runs. `count` > 1 appends how many are in flight; `indeterminate`
+    // shows a spinning bar (resolving / post-processing) vs a percent bar.
+    fun progressNotification(
+        ctx: Context,
+        title: String,
+        percent: Int,
+        indeterminate: Boolean,
+        count: Int,
+    ): Notification {
+        ensureProgressChannel(ctx)
+        val heading = if (count > 1) "$sDownloading ($count)" else sDownloading
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(ctx, PROGRESS_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx)
+        }
+        builder.setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(heading)
+            .setContentText(title)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, percent.coerceIn(0, 100), indeterminate)
+        contentIntent(ctx, false)?.let { builder.setContentIntent(it) }
+        return builder.build()
+    }
+
+    fun ongoingFor(ctx: Context, a: Queue.Active): Notification =
+        progressNotification(ctx, a.title, a.percent, a.indeterminate, a.count)
+
+    fun ongoingFromQueue(ctx: Context): Notification {
+        val a = Queue.activeSummary()
+        return if (a != null) ongoingFor(ctx, a) else progressNotification(ctx, "", 0, true, 0)
     }
 
     // Build the tap intent: open the app, optionally flagged to show the update.

@@ -429,6 +429,7 @@ impl YoinkApp {
                 if self.lang == Lang::Zh || self.lang == Lang::Ko { "1" } else { "0" },
                 // …and on Diwali (Hindi).
                 if self.lang == Lang::Hi { "1" } else { "0" },
+                tl(self.lang, "notif.downloading"),
             ]
             .join("\u{1f}");
             engine.set_notification_strings(&blob);
