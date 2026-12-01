@@ -125,6 +125,10 @@ pub fn apply(ctx: &egui::Context, dark: bool, heading_family: FontFamily) {
         scroll.dormant_handle_opacity = 0.0;
         scroll.interact_handle_opacity = 0.6;
         scroll.active_handle_opacity = 0.7;
+        // No rubber-band / bounce past the edge: dragging down at the top used to
+        // pull the whole page and spring back, which felt janky. Stop hard at the
+        // edge instead.
+        scroll.kinetic.rubber_band = false;
         style.spacing.scroll = scroll;
 
         use egui::{FontFamily::Proportional, FontId, TextStyle};
