@@ -1004,6 +1004,8 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("cola.completed_n", En) => "completed",
         ("cola.clear_done", Es) => "Limpiar completadas",
         ("cola.clear_done", En) => "Clear completed",
+        ("cola.clear_confirm", Es) => "Pulsa otra vez para vaciar",
+        ("cola.clear_confirm", En) => "Tap again to clear",
         ("cola.of", Es) => "de",
         ("cola.of", En) => "of",
         ("cola.of", Fr) => "sur",

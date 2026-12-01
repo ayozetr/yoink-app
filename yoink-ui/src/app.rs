@@ -161,6 +161,9 @@ pub struct YoinkApp {
     hist_confirm_clear: bool,
     card_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
     thumbs_asked: std::collections::HashSet<String>,
+    /// When the queue's "clear finished" trash was first tapped: the next tap
+    /// within a few seconds confirms (so it isn't cleared by one stray tap).
+    clear_armed_at: Option<f64>,
     /// The theme the engine was last told about (`theme_changed`).
     told_dark: Option<bool>,
     /// When "Add to queue" was last tapped, for its brief confirmation.
@@ -246,6 +249,7 @@ impl Default for YoinkApp {
             hist_filter: 0,
             hist_open: None,
             hist_confirm_clear: false,
+            clear_armed_at: None,
             card_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
             told_dark: None,
@@ -1270,15 +1274,32 @@ impl YoinkApp {
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
                 if finished > 0 {
+                    // Two-tap confirm: the first tap arms (the trash turns red —
+                    // a cue that shows on touch, where there's no hover tooltip),
+                    // a second tap within a few seconds clears, and it disarms on
+                    // its own after that so a stray tap can't wipe the list.
+                    let now = ui.input(|i| i.time);
+                    let armed = self.clear_armed_at.is_some_and(|t| now - t < 3.0);
+                    let color = if armed { pal.err } else { pal.fg_dim };
+                    let tip = tl(self.lang, if armed { "cola.clear_confirm" } else { "cola.clear_done" });
                     let r = ui
                         .add(
-                            egui::Button::image(crate::icons::img("trash", 18.0, pal.fg_dim))
+                            egui::Button::image(crate::icons::img("trash", 18.0, color))
                                 .frame(false)
                                 .min_size(egui::vec2(34.0, 30.0)),
                         )
-                        .on_hover_text(tl(self.lang, "cola.clear_done"));
+                        .on_hover_text(tip);
                     if r.clicked() {
-                        engine.queue_clear_finished();
+                        if armed {
+                            engine.queue_clear_finished();
+                            self.clear_armed_at = None;
+                        } else {
+                            self.clear_armed_at = Some(now);
+                        }
+                    }
+                    if armed {
+                        // Re-evaluate the arm timeout even without other input.
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
                     }
                     ui.add_space(6.0);
                 }
