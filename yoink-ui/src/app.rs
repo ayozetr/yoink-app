@@ -1667,7 +1667,7 @@ impl YoinkApp {
                 let system = tl(self.lang, "lang.system").to_string();
                 let shown = if self.lang_system { system.clone() } else { self.lang.label().to_string() };
                 egui::ComboBox::from_id_salt("lang")
-                    .width(150.0)
+                    .width(120.0)
                     .popup_style(egui::style::StyleModifier::new(hide_combo_scrollbar))
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
@@ -1708,7 +1708,7 @@ impl YoinkApp {
             if self.normalize_audio {
                 row(ui, tl(self.lang, "set.loudness"), |ui| {
                     egui::ComboBox::from_id_salt("lufs")
-                        .width(150.0)
+                        .width(120.0)
                         .popup_style(egui::style::StyleModifier::new(hide_combo_scrollbar))
                         .selected_text(format!("{} LUFS", self.normalize_lufs))
                         .show_ui(ui, |ui| {
@@ -1978,11 +1978,6 @@ impl YoinkApp {
 
 // ---- small shared widgets -------------------------------------------------
 
-/// A row's label, in the text colour (like the settings cards' labels).
-fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).color(ui.visuals().text_color()));
-}
-
 /// A settings group: rounded card, rows inside separated by `card_divider`.
 fn settings_card(ui: &mut egui::Ui, pal: &crate::theme::Palette, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
@@ -2173,13 +2168,31 @@ const ROW_HEIGHT: f32 = 40.0;
 /// right, both centred vertically.
 fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let width = ui.available_width();
+    // Lay the row out right-to-left: the control is pinned to the right at its
+    // natural width, then the label fills whatever is left and truncates if the
+    // control is wide — so a long label (e.g. "Objetivo de sonoridad") never
+    // overlaps the selector on a narrow phone.
     ui.allocate_ui_with_layout(
         egui::vec2(width, ROW_HEIGHT),
-        egui::Layout::left_to_right(egui::Align::Center),
+        egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             ui.set_min_size(egui::vec2(width, ROW_HEIGHT));
-            field_label(ui, label);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+            add(ui);
+            ui.add_space(10.0);
+            // Fill the rest on the left with the label, kept left-aligned and
+            // truncating, so short labels don't drift right and long ones don't
+            // collide with the control.
+            let avail = ui.available_width();
+            ui.allocate_ui_with_layout(
+                egui::vec2(avail, ROW_HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(label).color(ui.visuals().text_color()))
+                            .truncate(),
+                    );
+                },
+            );
         },
     );
     ui.add_space(2.0);
