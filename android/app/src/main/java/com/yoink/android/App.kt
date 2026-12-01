@@ -44,6 +44,10 @@ class App : Application() {
         if (yoinkPrefs.getBoolean("aria2c_enabled", false)) Engine.setAria2c("1")
         // Restore the "detect copied links" opt-in, so onResume knows to peek.
         clipboardDetect = yoinkPrefs.getBoolean("clipboard_detect", false)
+        // First launch: run the welcome + permissions onboarding (the UI reads
+        // this on its first frame, before MainActivity's auto-prompts, which are
+        // skipped until it's done).
+        if (!yoinkPrefs.getBoolean("onboarding_done", false)) Engine.nativeOnboarding(true)
         // Show the saved download folder (or the default) in Settings.
         Engine.pushDownloadDir()
         // Restore the localized notification strings so a greeting that fires from

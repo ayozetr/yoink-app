@@ -40,6 +40,9 @@ static CLIPBOARD_URL: Mutex<Option<String>> = Mutex::new(None);
 /// Catalogue candidates for the manual tag panel, searched off-thread in Rust
 /// (yoink-tag) and consumed once by the UI on its next frame.
 static TAG_CANDIDATES: Mutex<Option<Vec<TagResult>>> = Mutex::new(None);
+/// Whether the first-launch onboarding should run, pushed from Kotlin at startup
+/// and read once by the UI.
+static ONBOARDING: Mutex<Option<bool>> = Mutex::new(None);
 /// The egui context, cached at startup so a share that arrives while the app is
 /// idle in the foreground can wake the UI (`request_repaint`) to consume it.
 static CTX: OnceLock<egui::Context> = OnceLock::new();
@@ -207,6 +210,18 @@ impl DownloadEngine for JniEngine {
         // Kotlin resolves the entry's file path, applies the tags (nativeTagWith)
         // and updates the history. Payload: "id\u1Ftitle\u1Fartist\u1Falbum\u1Fyear\u1Fcover".
         call_engine_string(&format!("{id}\u{1f}{fields}"), "tagApply");
+    }
+    fn take_onboarding(&self) -> bool {
+        ONBOARDING.lock().ok().and_then(|mut g| g.take()).unwrap_or(false)
+    }
+    fn onboard_notifications(&self) {
+        call_engine_string("", "onboardNotifications");
+    }
+    fn onboard_storage(&self) {
+        call_engine_string("", "onboardStorage");
+    }
+    fn onboard_done(&self) {
+        call_engine_string("", "onboardDone");
     }
     fn set_notification_strings(&self, blob: &str) {
         call_engine_string(blob, "setNotificationStrings");
@@ -426,6 +441,18 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeClipboardSuggestion<'
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin at startup: whether the first-launch onboarding should run.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeOnboarding<'l>(
+    _env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    show: jboolean,
+) {
+    if let Ok(mut g) = ONBOARDING.lock() {
+        *g = Some(show != 0);
     }
 }
 

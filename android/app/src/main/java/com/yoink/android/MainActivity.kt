@@ -28,11 +28,16 @@ class MainActivity : NativeActivity() {
         super.onCreate(savedInstanceState)
         current = java.lang.ref.WeakReference(this)
         applyBars()
-        ensureStoragePermission()
-        // Ask for notification permission on first launch (Android 13+), even if
-        // the download/update toggle is off: the seasonal greetings reach everyone
-        // and need it too. No-ops once granted or once the OS stops prompting.
-        requestNotificationPermission()
+        // Only prompt for permissions automatically once the first-launch
+        // onboarding is done — before that, the onboarding flow asks for them
+        // (with context) when the user taps its buttons.
+        val onbDone = getSharedPreferences("yoink", MODE_PRIVATE).getBoolean("onboarding_done", false)
+        if (onbDone) {
+            ensureStoragePermission()
+            // Ask for notification permission (Android 13+), even if the
+            // download/update toggle is off: the seasonal greetings need it too.
+            requestNotificationPermission()
+        }
         // A share that cold-starts the app: the native UI isn't up yet, so the
         // URL is stashed on the Rust side and the first frame picks it up.
         handleShare(intent)
@@ -158,6 +163,22 @@ class MainActivity : NativeActivity() {
                         arrayOf(Manifest.permission.POST_NOTIFICATIONS),
                         REQ_NOTIFICATIONS,
                     )
+                }
+            }
+        }
+
+        // Open the system "All files access" screen (Android 11+), from onboarding.
+        fun requestStorageAccess() {
+            val activity = current?.get() ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                try {
+                    activity.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:${activity.packageName}"),
+                        ),
+                    )
+                } catch (_: Exception) {
                 }
             }
         }

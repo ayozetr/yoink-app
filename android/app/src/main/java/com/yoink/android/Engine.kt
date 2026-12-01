@@ -76,6 +76,30 @@ object Engine {
     @JvmStatic
     external fun nativeClipboardSuggestion(url: String)
 
+    // Tells the Rust UI whether to run the first-launch onboarding (pushed once
+    // at startup from App.onCreate).
+    @JvmStatic
+    external fun nativeOnboarding(show: Boolean)
+
+    // Onboarding buttons (called from Rust): ask for each permission with context,
+    // and mark the flow finished so it won't show again.
+    @JvmStatic
+    fun onboardNotifications(@Suppress("UNUSED_PARAMETER") ignored: String) =
+        MainActivity.requestNotificationPermission()
+
+    @JvmStatic
+    fun onboardStorage(@Suppress("UNUSED_PARAMETER") ignored: String) =
+        MainActivity.requestStorageAccess()
+
+    @JvmStatic
+    fun onboardDone(@Suppress("UNUSED_PARAMETER") ignored: String) {
+        try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+                .edit().putBoolean("onboarding_done", true).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
     // Hands the Rust UI a finished metadata lookup. On failure ok=false and
     // title carries the error message (see requestInfo).
     @JvmStatic

@@ -242,6 +242,17 @@ pub trait DownloadEngine {
     /// Download, verify (minisign) and install the pending update. Default: no-op.
     fn install_update(&self) {}
 
+    /// Whether the first-launch welcome/permissions flow should run, read once at
+    /// startup (Android: true until the user finishes it). Default: never.
+    fn take_onboarding(&self) -> bool {
+        false
+    }
+    /// Onboarding actions (Android): ask for the notification permission, open the
+    /// all-files-access screen, and mark the flow finished so it won't show again.
+    fn onboard_notifications(&self) {}
+    fn onboard_storage(&self) {}
+    fn onboard_done(&self) {}
+
     /// A short status for the in-app update check, shown on the Settings update
     /// row: "checking" while a check runs, "uptodate" when none was found, or
     /// "available" when a newer one was. Empty before any check. Default: empty.

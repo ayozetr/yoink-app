@@ -188,6 +188,12 @@ pub struct YoinkApp {
     hist_clear_armed_at: Option<f64>,
     /// The manual tag panel for a history audio entry, when open (Android).
     tag_panel: Option<TagPanel>,
+    /// The first-launch onboarding (Android): the current step (0..=4) while it
+    /// runs, else None. `onboard_checked` makes the startup pull happen once;
+    /// `onboard_notif_chosen` gates leaving the notifications step.
+    onboarding: Option<usize>,
+    onboard_checked: bool,
+    onboard_notif_chosen: bool,
     card_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
     thumbs_asked: std::collections::HashSet<String>,
     /// When the queue's "clear finished" trash was first tapped: the next tap
@@ -295,6 +301,9 @@ impl Default for YoinkApp {
             hist_open: None,
             hist_clear_armed_at: None,
             tag_panel: None,
+            onboarding: None,
+            onboard_checked: false,
+            onboard_notif_chosen: false,
             clear_armed_at: None,
             show_advanced: false,
             trim_start_str: String::new(),
@@ -477,6 +486,13 @@ impl YoinkApp {
                 p.searched = true;
             }
         }
+        // First-launch onboarding: pulled once, then it drives its own steps.
+        if !self.onboard_checked {
+            self.onboard_checked = true;
+            if engine.take_onboarding() {
+                self.onboarding = Some(0);
+            }
+        }
         // The System theme follows the system's dark mode as it changes.
         if self.theme_mode == ThemeMode::System {
             let dark = engine.system_dark().unwrap_or(true);
@@ -558,6 +574,13 @@ impl YoinkApp {
         let pad_bottom = insets.bottom.max(self.safe_bottom);
 
         let side_gutter = GUTTER + insets.left;
+
+        // First launch: the welcome + permissions flow takes over the whole screen
+        // (no tabs, no nav) until the user finishes it.
+        if self.onboarding.is_some() {
+            self.onboarding_view(ui, engine, pad_top, pad_bottom, side_gutter);
+            return;
+        }
 
         // Top bar: the current screen's title in the display face.
         egui::Panel::top("yoink_top")
@@ -2129,6 +2152,249 @@ impl YoinkApp {
         }
     }
 
+    // ---- Onboarding (Android, first launch) -------------------------------
+
+    /// The welcome + permissions flow (Editorial style), five steps, shown once.
+    /// Full-screen: no tabs, no nav. The permission steps trigger the platform
+    /// prompts; the notifications step can't be left without choosing.
+    fn onboarding_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        engine: &dyn DownloadEngine,
+        pad_top: f32,
+        pad_bottom: f32,
+        side_gutter: f32,
+    ) {
+        let pal = crate::theme::palette(self.dark);
+        let es = self.lang == Lang::Es;
+        let t = |a: &'static str, b: &'static str| if es { a } else { b };
+        let display = egui::FontFamily::Name("display".into());
+
+        // The folder picker, opened from the storage step's "Cambiar".
+        if self.browse.is_some() {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(pad_top + 12.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(side_gutter);
+                    ui.vertical(|ui| {
+                        ui.set_max_width(ui.available_width() - side_gutter);
+                        self.folder_browser(ui, engine);
+                    });
+                });
+                ui.add_space(pad_bottom + 20.0);
+            });
+            return;
+        }
+
+        let step = self.onboarding.unwrap_or(0);
+
+        // Footer: progress dots + the primary button.
+        let btn_label = match step {
+            0 => t("Empezar", "Get started"),
+            1 => t("Continuar", "Continue"),
+            2 => t("Activar notificaciones", "Turn on notifications"),
+            3 => t("Dar acceso y continuar", "Grant access & continue"),
+            _ => t("Empezar a usar Yoink", "Start using Yoink"),
+        };
+        egui::Panel::bottom("ob_foot").show_separator_line(false).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(side_gutter);
+                ui.vertical(|ui| {
+                    ui.set_width((ui.available_width() - side_gutter).min(CONTENT_MAX_WIDTH));
+                    ui.horizontal(|ui| {
+                        for i in 0..5usize {
+                            let on = i == step;
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(if on { 20.0 } else { 7.0 }, 7.0), Sense::hover());
+                            ui.painter().rect_filled(r, egui::CornerRadius::same(3), if on { pal.fg } else { pal.line });
+                            ui.add_space(5.0);
+                        }
+                    });
+                    ui.add_space(12.0);
+                    let (fill, fg) = if self.dark { (pal.fg, pal.canvas) } else { (pal.accent, pal.accent_fg) };
+                    let b = egui::Button::new(RichText::new(btn_label).size(15.5).strong().color(fg))
+                        .fill(fill)
+                        .corner_radius(egui::CornerRadius::same(13));
+                    if ui.add_sized([ui.available_width(), 50.0], b).clicked() {
+                        self.onboard_advance(engine);
+                    }
+                });
+            });
+            ui.add_space(pad_bottom + 18.0);
+        });
+
+        // Top: "Quizás luego" (notifications step only), disguised, top-right.
+        egui::Panel::top("ob_top").show_separator_line(false).show(ui, |ui| {
+            ui.add_space(pad_top + 10.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width() - side_gutter, 22.0),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    if step == 2
+                        && ui
+                            .add(egui::Button::new(RichText::new(t("Quizás luego", "Maybe later")).size(13.0).underline().color(pal.fg_dim)).frame(false))
+                            .clicked()
+                    {
+                        self.onboard_notif_chosen = true;
+                        self.onboarding = Some(3);
+                    }
+                },
+            );
+        });
+
+        // Central content.
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.add_space(ui.available_height() * 0.06 + 8.0);
+            ui.horizontal(|ui| {
+                ui.add_space(side_gutter);
+                ui.vertical(|ui| {
+                    ui.set_max_width((ui.available_width() - side_gutter).min(CONTENT_MAX_WIDTH));
+                    ui.label(RichText::new(format!("0{} / 05", step + 1)).size(13.0).strong().color(pal.accent));
+                    ui.add_space(14.0);
+                    // Icon tile.
+                    let (ir, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), Sense::hover());
+                    match (step, self.logo_tex.as_ref()) {
+                        // Welcome / features: the real app logo once it's loaded.
+                        (0 | 1, Some(tex)) => {
+                            egui::Image::new((tex.id(), ir.size()))
+                                .corner_radius(egui::CornerRadius::same(16))
+                                .paint_at(ui, ir);
+                        }
+                        _ => {
+                            let icon = match step {
+                                0 | 1 => "music",
+                                2 => "bell",
+                                3 => "folder",
+                                _ => "check",
+                            };
+                            ui.painter().rect_filled(ir, egui::CornerRadius::same(16), pal.accent);
+                            crate::icons::img(icon, 30.0, Color32::WHITE)
+                                .paint_at(ui, egui::Rect::from_center_size(ir.center(), egui::vec2(30.0, 30.0)));
+                        }
+                    }
+                    ui.add_space(20.0);
+                    // Title (big display face).
+                    let (title, size) = match step {
+                        0 => (t("Yoink", "Yoink"), 44.0),
+                        1 => (t("Pega un enlace y listo", "Paste a link, done"), 31.0),
+                        2 => (t("Activa las notificaciones", "Turn on notifications"), 31.0),
+                        3 => (t("Dónde guardar tus descargas", "Where to save your downloads"), 31.0),
+                        _ => (t("¡Todo listo!", "All set!"), 31.0),
+                    };
+                    ui.label(RichText::new(title).family(display.clone()).size(size).color(pal.fg));
+                    ui.add_space(12.0);
+                    if step == 3 {
+                        // "Android 11" highlighted in the accent.
+                        let run = |job: &mut egui::text::LayoutJob, s: &str, c: Color32| {
+                            job.append(s, 0.0, egui::TextFormat { color: c, font_id: egui::FontId::proportional(14.0), line_height: Some(20.0), ..Default::default() });
+                        };
+                        let mut job = egui::text::LayoutJob::default();
+                        run(&mut job, t("A partir de ", "From "), pal.fg_dim);
+                        run(&mut job, "Android 11", pal.accent);
+                        run(&mut job, t(" Yoink requiere este permiso para poder guardar y gestionar el contenido correctamente.", " on, Yoink needs this permission to save and manage your content properly."), pal.fg_dim);
+                        ui.label(job);
+                    } else {
+                        let sub = match step {
+                            0 => t("Descarga vídeo y audio en máxima calidad.", "Download video and audio at top quality."),
+                            1 => t("Comparte a Yoink desde cualquier app, o pega la URL. Tú eliges formato y calidad.", "Share to Yoink from any app, or paste the URL. You pick the format and quality."),
+                            2 => t("Las descargas van en segundo plano. Te avisamos cuando una termina, si algo falla, y cuando hay una versión nueva de Yoink.", "Downloads run in the background. We let you know when one finishes, if something fails, and when there's a new version of Yoink."),
+                            _ => t("Pega un enlace o comparte algo a Yoink y empieza a descargar.", "Paste a link or share something to Yoink and start downloading."),
+                        };
+                        ui.label(RichText::new(sub).size(14.0).color(pal.fg_dim));
+                    }
+
+                    // Per-step extras.
+                    match step {
+                        0 => {
+                            ui.add_space(18.0);
+                            // "+1000" in Inter so the plus renders cleanly, not Gloock.
+                            ui.label(RichText::new(t("Más de 1000 webs compatibles", "Over 1000 supported sites")).size(16.0).strong().color(pal.accent));
+                            ui.add_space(14.0);
+                            // A left row, then two more examples centered under it.
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 7.0;
+                                for c in ["YouTube", "TikTok", "Instagram"] {
+                                    onboard_chip(ui, &pal, c);
+                                }
+                            });
+                            ui.add_space(7.0);
+                            ui.vertical_centered(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 7.0;
+                                    for c in ["SoundCloud", "Spotify"] {
+                                        onboard_chip(ui, &pal, c);
+                                    }
+                                });
+                            });
+                        }
+                        1 => {
+                            ui.add_space(20.0);
+                            onboard_perk(ui, &pal, "sliders", t("Recorta y elige códec", "Trim and pick a codec"), "MP4/MP3, 4K, H.264…");
+                            onboard_perk(ui, &pal, "tag", t("Portada, artista y letras", "Cover, artist and lyrics"), t("La música se etiqueta sola.", "Music is tagged automatically."));
+                            onboard_perk(ui, &pal, "queue", t("Cola e historial", "Queue and history"), t("Descarga en lote y revisa luego.", "Batch-download and review later."));
+                            onboard_perk(ui, &pal, "plus", t("Y muchos más…", "And many more…"), t("SponsorBlock, listas, portapapeles…", "SponsorBlock, playlists, clipboard…"));
+                        }
+                        2 => {
+                            ui.add_space(20.0);
+                            onboard_perk(ui, &pal, "check", t("Cuando acaba una descarga", "When a download finishes"), t("Tu archivo, listo y guardado.", "Your file, ready and saved."));
+                            onboard_perk(ui, &pal, "x", t("Si algo falla", "If something fails"), t("No te quedas esperando sin más.", "You won't be left waiting."));
+                            onboard_perk(ui, &pal, "download", t("Nuevas versiones", "New versions"), t("Te avisamos cuando hay update.", "We'll tell you when there's an update."));
+                            ui.add_space(12.0);
+                            ui.label(RichText::new(t("Las puedes quitar en Ajustes cuando quieras.", "You can turn them off in Settings anytime.")).size(11.5).color(pal.fg_dim));
+                        }
+                        3 => {
+                            ui.add_space(18.0);
+                            let dir = engine.download_dir().unwrap_or_else(|| "Download/Yoink".to_string());
+                            egui::Frame::new()
+                                .fill(pal.surface)
+                                .stroke(egui::Stroke::new(1.0, pal.line))
+                                .corner_radius(egui::CornerRadius::same(14))
+                                .inner_margin(egui::Margin::same(12))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.add(crate::icons::img("folder", 18.0, pal.accent));
+                                        ui.add_space(10.0);
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(t("CARPETA", "FOLDER")).size(10.0).color(pal.fg_dim));
+                                            ui.label(RichText::new(dir.rsplit('/').next().map(|s| format!("…/{s}")).unwrap_or(dir.clone())).size(13.0).strong().color(pal.fg));
+                                        });
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if ui.button(t("Cambiar", "Change")).clicked() {
+                                                self.browse = Some(engine.download_dir().unwrap_or_else(|| "/storage/emulated/0".to_string()));
+                                            }
+                                        });
+                                    });
+                                });
+                            ui.add_space(12.0);
+                            ui.label(RichText::new(t("Cámbiala aquí mismo o luego en Ajustes.", "Change it here or later in Settings.")).size(11.5).color(pal.fg_dim));
+                        }
+                        _ => {}
+                    }
+                    ui.add_space(16.0);
+                });
+            });
+        });
+    }
+
+    /// Advance the onboarding one step, firing the step's permission request.
+    fn onboard_advance(&mut self, engine: &dyn DownloadEngine) {
+        let step = self.onboarding.unwrap_or(0);
+        match step {
+            2 => {
+                engine.onboard_notifications();
+                self.onboard_notif_chosen = true;
+            }
+            3 => engine.onboard_storage(),
+            _ => {}
+        }
+        if step >= 4 {
+            engine.onboard_done();
+            self.onboarding = None;
+        } else {
+            self.onboarding = Some(step + 1);
+        }
+    }
+
     // ---- Ajustes ----------------------------------------------------------
 
     fn ajustes(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
@@ -2821,6 +3087,33 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 
 /// Paint `tex` into `rect` like CSS `object-fit: cover`: scaled to fill, the
 /// longer side cropped evenly, with rounded corners.
+/// An outlined chip for the onboarding welcome screen.
+fn onboard_chip(ui: &mut egui::Ui, pal: &crate::theme::Palette, text: &str) {
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, pal.line))
+        .corner_radius(egui::CornerRadius::same(255))
+        .inner_margin(egui::Margin::symmetric(11, 5))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(11.5).color(pal.fg_dim));
+        });
+}
+
+/// A left-aligned icon + title + subtitle row for the onboarding steps.
+fn onboard_perk(ui: &mut egui::Ui, pal: &crate::theme::Palette, icon: &str, title: &str, sub: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), Sense::hover());
+        ui.painter().rect_filled(r, egui::CornerRadius::same(9), pal.surface_hi);
+        crate::icons::img(icon, 16.0, pal.accent)
+            .paint_at(ui, egui::Rect::from_center_size(r.center(), egui::vec2(16.0, 16.0)));
+        ui.add_space(11.0);
+        ui.vertical(|ui| {
+            ui.label(RichText::new(title).size(13.5).strong().color(pal.fg));
+            ui.label(RichText::new(sub).size(11.5).color(pal.fg_dim));
+        });
+    });
+    ui.add_space(12.0);
+}
+
 /// A labeled single-line text field for the tag panel (label above the input).
 fn tag_field(ui: &mut egui::Ui, pal: &crate::theme::Palette, label: &str, value: &mut String) {
     ui.label(RichText::new(label).size(12.0).color(pal.fg_dim));
