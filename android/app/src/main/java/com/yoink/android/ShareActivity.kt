@@ -40,6 +40,8 @@ class ShareActivity : Activity() {
         audioOnly = lastKindAudio()
         updateToggle()
 
+        // A tap on the scrim (outside the card) dismisses the popup, like a dialog.
+        findViewById<View>(R.id.share_root).setOnClickListener { finish() }
         findViewById<TextView>(R.id.share_video).setOnClickListener { audioOnly = false; updateToggle() }
         findViewById<TextView>(R.id.share_audio).setOnClickListener { audioOnly = true; updateToggle() }
         findViewById<Button>(R.id.share_download).setOnClickListener { startDownload() }

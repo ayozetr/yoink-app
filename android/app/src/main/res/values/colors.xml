@@ -10,4 +10,7 @@
     <color name="yoink_text">#FFFFFF</color>
     <color name="yoink_text_dim">#9C9AA6</color>
     <color name="yoink_line">#2C2A33</color>
+    <!-- The dim scrim behind the share card (opaque window, so it reads as a
+         dark backdrop rather than the live app behind). -->
+    <color name="share_scrim">#B3000000</color>
 </resources>
