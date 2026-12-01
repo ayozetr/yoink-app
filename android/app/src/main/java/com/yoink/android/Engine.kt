@@ -1154,6 +1154,7 @@ object Engine {
         musicFolders: Boolean,
         normalizeLufs: Int, // 0: leave the loudness as it is
         sponsorBlock: Boolean,
+        videoCodec: String,
     ) {
         // Everything needed to run this download again (retry, or after a
         // restart), with what its analysis said about the link.
@@ -1165,6 +1166,7 @@ object Engine {
                 .put("audioOnly", audioOnly)
                 .put("quality", quality)
                 .put("container", container)
+                .put("videoCodec", videoCodec)
                 .put("audioFormat", audioFormat)
                 .put("audioBitrate", audioBitrate)
                 .put("embedSubs", embedSubs)
@@ -1285,6 +1287,7 @@ object Engine {
         val audioOnly = spec.optBoolean("audioOnly")
         val quality = spec.optString("quality")
         val container = spec.optString("container")
+        val videoCodec = spec.optString("videoCodec")
         val audioFormat = spec.optString("audioFormat")
         val audioBitrate = spec.optString("audioBitrate")
         val embedSubs = spec.optBoolean("embedSubs")
@@ -1322,10 +1325,19 @@ object Engine {
             } else {
                 // "1080p" -> 1080; "Mejor" / anything non-numeric -> best.
                 val h = quality.takeWhile { it.isDigit() }
-                req.addOption(
-                    "-f",
-                    if (h.isEmpty()) "bv*+ba/b" else "bv*[height<=$h]+ba/b[height<=$h]/b",
-                )
+                val hsel = if (h.isEmpty()) "" else "[height<=$h]"
+                // Prefer the chosen codec; "Auto"/unknown means no preference.
+                // H.264 (avc) is the default — the most widely playable.
+                val vc = when (videoCodec) {
+                    "H.264" -> "[vcodec^=avc]"
+                    "H.265" -> "[vcodec^=hev]"
+                    "VP9" -> "[vcodec^=vp]"
+                    "AV1" -> "[vcodec^=av01]"
+                    else -> ""
+                }
+                // Chosen codec at the chosen height, then any codec, then any
+                // single file — so an unavailable codec/height never fails.
+                req.addOption("-f", "bv*$hsel$vc+ba/bv*$hsel+ba/b$hsel/b")
                 req.addOption("--merge-output-format", container)
                 if (embedSubs) {
                     req.addOption("--write-subs")

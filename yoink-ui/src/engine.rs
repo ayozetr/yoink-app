@@ -116,6 +116,9 @@ pub struct DownloadRequest<'a> {
     pub video_quality: &'a str,
     /// Muxed container for video: "mp4", "mkv", "webm".
     pub container: &'a str,
+    /// Preferred video codec: "H.264", "H.265", "VP9", "AV1", or "Auto" (any).
+    /// The engine prefers it and falls back to any codec if it's not available.
+    pub video_codec: &'a str,
     /// Audio codec for audio-only: "mp3", "m4a", "opus", "flac", "wav".
     pub audio_format: &'a str,
     /// Audio bitrate label: "320 kbps", "192 kbps"…

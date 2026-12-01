@@ -82,6 +82,10 @@ pub struct YoinkApp {
     pub kind: Kind,
     pub video_quality: String,
     pub container: String,
+    /// Preferred video codec label ("H.264", "H.265", "VP9", "AV1", or the
+    /// "any" label). Default is H.264 — the most widely playable (Discord,
+    /// WhatsApp, old players); the engine prefers it and falls back if absent.
+    pub video_codec: String,
     pub audio_format: String,
     pub audio_bitrate: String,
     pub embed_subs: bool,
@@ -164,6 +168,10 @@ pub struct YoinkApp {
     /// When the queue's "clear finished" trash was first tapped: the next tap
     /// within a few seconds confirms (so it isn't cleared by one stray tap).
     clear_armed_at: Option<f64>,
+    /// Whether the collapsible "advanced options" block on Inicio is open. The
+    /// good defaults (best quality, MP4/MP3, H.264) cover the common case, so it
+    /// starts closed; not persisted, so every session starts tidy.
+    show_advanced: bool,
     /// The theme the engine was last told about (`theme_changed`).
     told_dark: Option<bool>,
     /// When "Add to queue" was last tapped, for its brief confirmation.
@@ -211,8 +219,9 @@ impl Default for YoinkApp {
             tab: Tab::Inicio,
             url: String::new(),
             kind: Kind::Video,
-            video_quality: "1080p".into(),
+            video_quality: "Mejor".into(),
             container: "mp4".into(),
+            video_codec: "H.264".into(),
             audio_format: "mp3".into(),
             audio_bitrate: "320 kbps".into(),
             lang: Lang::En,
@@ -250,6 +259,7 @@ impl Default for YoinkApp {
             hist_open: None,
             hist_confirm_clear: false,
             clear_armed_at: None,
+            show_advanced: false,
             card_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
             told_dark: None,
@@ -308,6 +318,7 @@ impl YoinkApp {
             b(self.notifications).to_string(),
             b(self.sponsorblock).to_string(),
             b(self.aria2c).to_string(),
+            self.video_codec.clone(),
         ]
         .join("\u{1f}")
     }
@@ -371,6 +382,9 @@ impl YoinkApp {
         self.notifications = bool_at(15, self.notifications);
         self.sponsorblock = bool_at(16, self.sponsorblock);
         self.aria2c = bool_at(17, self.aria2c);
+        if !get(18).is_empty() {
+            self.video_codec = get(18).to_string();
+        }
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -853,57 +867,87 @@ impl YoinkApp {
             self.kind = if pick_video { Kind::Video } else { Kind::Audio };
         }
 
-        match self.kind {
-            Kind::Video => {
-                combo_row(
-                    ui,
-                    tl(self.lang, "field.container"),
-                    "c",
-                    &mut self.container,
-                    &["mp4", "mkv", "webm"],
-                    true,
-                );
-                combo_row(
-                    ui,
-                    tl(self.lang, "field.quality"),
-                    "q",
-                    &mut self.video_quality,
-                    &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
-                    false,
-                );
-                // Subtitles and chapters only when the source has them.
-                let (has_subs, has_chapters) = self
-                    .info
-                    .as_ref()
-                    .map_or((false, false), |i| (i.has_subs, i.has_chapters));
-                if has_subs || has_chapters {
-                    ui.add_space(4.0);
-                    ui.separator();
+        // Advanced options sit behind a toggle: the defaults (best quality,
+        // MP4 + H.264 video, 320 kbps MP3 audio) suit most downloads, so the
+        // common path is just pick Vídeo/Audio and hit Descargar.
+        ui.add_space(6.0);
+        let chevron = if self.show_advanced { "chevron-up" } else { "chevron-down" };
+        if ui
+            .add_sized(
+                egui::vec2(ui.available_width(), 34.0),
+                egui::Button::image_and_text(
+                    crate::icons::img(chevron, 14.0, ui.visuals().weak_text_color()),
+                    RichText::new(tl(self.lang, "inicio.advanced")).size(13.5),
+                )
+                .frame(false),
+            )
+            .clicked()
+        {
+            self.show_advanced = !self.show_advanced;
+        }
+        if self.show_advanced {
+            match self.kind {
+                Kind::Video => {
+                    combo_row(
+                        ui,
+                        tl(self.lang, "field.container"),
+                        "c",
+                        &mut self.container,
+                        &["mp4", "mkv", "webm"],
+                        true,
+                    );
+                    combo_row(
+                        ui,
+                        tl(self.lang, "field.quality"),
+                        "q",
+                        &mut self.video_quality,
+                        &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
+                        false,
+                    );
+                    // Codec: H.264 by default (plays everywhere); the rest trade
+                    // compatibility for size / higher resolutions.
+                    combo_row(
+                        ui,
+                        tl(self.lang, "field.codec"),
+                        "vc",
+                        &mut self.video_codec,
+                        &["H.264", "H.265", "VP9", "AV1", "Auto"],
+                        true,
+                    );
+                    // Subtitles and chapters only when the source has them.
+                    let (has_subs, has_chapters) = self
+                        .info
+                        .as_ref()
+                        .map_or((false, false), |i| (i.has_subs, i.has_chapters));
+                    if has_subs || has_chapters {
+                        ui.add_space(4.0);
+                        ui.separator();
+                    }
+                    if has_subs {
+                        toggle_row(ui, tl(self.lang, "field.subs"), &mut self.embed_subs);
+                    }
+                    if has_chapters {
+                        toggle_row(ui, tl(self.lang, "field.chapters"), &mut self.embed_chapters);
+                    }
                 }
-                if has_subs {
-                    toggle_row(ui, tl(self.lang, "field.subs"), &mut self.embed_subs);
+                Kind::Audio => {
+                    combo_row(
+                        ui,
+                        tl(self.lang, "field.format"),
+                        "af",
+                        &mut self.audio_format,
+                        &["mp3", "m4a", "opus", "flac", "wav"],
+                        true,
+                    );
+                    combo_row(
+                        ui,
+                        tl(self.lang, "m.field.bitrate"),
+                        "ab",
+                        &mut self.audio_bitrate,
+                        &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
+                        false,
+                    );
                 }
-                if has_chapters {
-                    toggle_row(ui, tl(self.lang, "field.chapters"), &mut self.embed_chapters);
-                }
-            }
-            Kind::Audio => {
-                combo_row(
-                    ui,
-                    tl(self.lang, "field.format"),
-                    "af",
-                    &mut self.audio_format,
-                    &["mp3", "m4a", "opus", "flac", "wav"],
-                    true,
-                );
-                combo_row(
-                    ui,
-                    tl(self.lang, "m.field.bitrate"),
-                    "ab",
-                    &mut self.audio_bitrate,
-                    &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
-                    false,
-                );
             }
         }
 
@@ -947,6 +991,7 @@ impl YoinkApp {
             audio_only: self.kind == Kind::Audio,
             video_quality: &self.video_quality,
             container: &self.container,
+            video_codec: &self.video_codec,
             audio_format: &self.audio_format,
             audio_bitrate: &self.audio_bitrate,
             // A hidden option (the source has none) asks for nothing.

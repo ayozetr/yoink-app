@@ -693,12 +693,13 @@ fn trigger_download(req: &DownloadRequest) {
             return;
         }
     };
-    let (Ok(url), Ok(quality), Ok(container), Ok(afmt), Ok(abr)) = (
+    let (Ok(url), Ok(quality), Ok(container), Ok(afmt), Ok(abr), Ok(vcodec)) = (
         env.new_string(req.url),
         env.new_string(req.video_quality),
         env.new_string(req.container),
         env.new_string(req.audio_format),
         env.new_string(req.audio_bitrate),
+        env.new_string(req.video_codec),
     ) else {
         return;
     };
@@ -707,7 +708,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZIZ)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZIZLjava/lang/String;)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -723,6 +724,7 @@ fn trigger_download(req: &DownloadRequest) {
             // 0: leave the loudness as it is.
             JValue::Int(req.normalize_lufs.unwrap_or(0)),
             JValue::Bool(req.sponsorblock as jboolean),
+            JValue::Object(&vcodec),
         ],
     );
     if res.is_err() {
