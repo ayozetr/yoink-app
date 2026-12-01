@@ -573,27 +573,31 @@ impl YoinkApp {
     fn inicio(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         // Update banner: a newer release is available.
         if let Some(ver) = self.update_version.clone() {
-            let accent = ui.visuals().hyperlink_color;
-            egui::Frame::group(ui.style())
-                .fill(accent.gamma_multiply(0.14))
+            let pal = crate::theme::palette(self.dark);
+            egui::Frame::new()
+                .fill(pal.accent.gamma_multiply(0.16))
+                .stroke(egui::Stroke::new(1.0, pal.accent.gamma_multiply(0.5)))
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::symmetric(14, 10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
+                        ui.add(crate::icons::img("redownload", 18.0, pal.accent));
                         ui.label(
-                            RichText::new(format!(
-                                "{} {ver}",
-                                tl(self.lang, "m.update.available")
-                            ))
-                            .strong(),
+                            RichText::new(format!("{} {ver}", tl(self.lang, "m.update.available")))
+                                .color(pal.fg)
+                                .strong(),
                         );
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.button(tl(self.lang, "m.update.action")).clicked() {
-                                    engine.install_update();
-                                }
-                            },
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let action = egui::Button::new(
+                                RichText::new(tl(self.lang, "m.update.action")).color(pal.accent_fg),
+                            )
+                            .fill(pal.accent)
+                            .corner_radius(egui::CornerRadius::same(8));
+                            if ui.add(action).clicked() {
+                                engine.install_update();
+                            }
+                        });
                     });
                 });
             ui.add_space(10.0);
@@ -1669,33 +1673,77 @@ impl YoinkApp {
     /// crashes the NativeActivity.
     fn folder_browser(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         let path = self.browse.clone().unwrap_or_default();
+        let pal = crate::theme::palette(self.dark);
         section(ui, &tl(self.lang, "m.folder.title").to_uppercase());
-        ui.label(
-            RichText::new(&path)
-                .small()
-                .color(ui.visuals().weak_text_color()),
-        );
-        ui.add_space(6.0);
+        // Where we are, then use it / cancel.
+        egui::Frame::new()
+            .fill(pal.surface_hi)
+            .corner_radius(egui::CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.add(crate::icons::img("folder", 18.0, pal.accent));
+                    ui.add(egui::Label::new(RichText::new(&path).size(13.0).color(pal.fg)).wrap());
+                });
+            });
+        ui.add_space(10.0);
+        let width = ui.available_width();
+        let gap = ui.spacing().item_spacing.x;
+        let mut done = false;
         ui.horizontal(|ui| {
-            if ui.button(tl(self.lang, "m.folder.use")).clicked() {
+            let use_it = egui::Button::new(
+                RichText::new(tl(self.lang, "m.folder.use")).color(pal.accent_fg).strong(),
+            )
+            .fill(pal.accent)
+            .corner_radius(egui::CornerRadius::same(10));
+            if ui.add_sized([(width - gap) * 0.62, 42.0], use_it).clicked() {
                 engine.set_download_dir(&path);
-                self.browse = None;
+                done = true;
             }
-            if ui.button(tl(self.lang, "action.cancel")).clicked() {
-                self.browse = None;
+            let cancel = egui::Button::new(tl(self.lang, "action.cancel"))
+                .corner_radius(egui::CornerRadius::same(10));
+            if ui.add_sized([(width - gap) * 0.38, 42.0], cancel).clicked() {
+                done = true;
             }
         });
-        if self.browse.is_none() {
+        if done {
+            self.browse = None;
             return;
         }
-        ui.add_space(6.0);
-        ui.separator();
-        // Up one level.
+        ui.add_space(12.0);
+
+        // One row per folder, up a level first.
+        let mut go = None;
+        let mut folder_row = |ui: &mut egui::Ui, icon: &str, name: &str, target: String, chevron: bool| {
+            let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), Sense::click());
+            let p = ui.painter();
+            if r.hovered() || r.is_pointer_button_down_on() {
+                p.rect_filled(rect, egui::CornerRadius::same(10), pal.surface_hi);
+            }
+            let ic = egui::Rect::from_center_size(egui::pos2(rect.min.x + 22.0, rect.center().y), egui::vec2(20.0, 20.0));
+            crate::icons::img(icon, 20.0, pal.fg_dim).paint_at(ui, ic);
+            let galley = ui.painter().layout(
+                name.to_string(),
+                egui::FontId::proportional(15.0),
+                pal.fg,
+                rect.width() - 90.0,
+            );
+            let y = rect.center().y - galley.size().y / 2.0;
+            ui.painter().galley(egui::pos2(rect.min.x + 44.0, y), galley, pal.fg);
+            if chevron {
+                let cr = egui::Rect::from_center_size(egui::pos2(rect.max.x - 18.0, rect.center().y), egui::vec2(16.0, 16.0));
+                crate::icons::img("chevron-right", 16.0, pal.fg_dim).paint_at(ui, cr);
+            }
+            if r.clicked() {
+                go = Some(target);
+            }
+        };
         if let Some(parent) = std::path::Path::new(&path).parent() {
             let parent = parent.to_string_lossy().to_string();
-            if !parent.is_empty() && ui.button("..").clicked() {
-                self.browse = Some(parent);
-                return;
+            // Not above what the app may list (Android's /storage/emulated isn't).
+            if !parent.is_empty() && std::fs::read_dir(&parent).is_ok() {
+                folder_row(ui, "chevron-up", "..", parent, false);
             }
         }
         // Subdirectories, sorted, hidden ones skipped.
@@ -1709,12 +1757,11 @@ impl YoinkApp {
             .collect();
         dirs.sort_by_key(|d| d.to_lowercase());
         for d in dirs {
-            // A trailing slash marks a folder (egui's default font has no folder
-            // glyph, so no emoji icon).
-            if ui.button(format!("{d}/")).clicked() {
-                self.browse = Some(format!("{}/{d}", path.trim_end_matches('/')));
-                return;
-            }
+            let target = format!("{}/{d}", path.trim_end_matches('/'));
+            folder_row(ui, "folder", &d, target, true);
+        }
+        if let Some(target) = go {
+            self.browse = Some(target);
         }
     }
 }
