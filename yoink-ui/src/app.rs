@@ -1019,6 +1019,24 @@ impl YoinkApp {
                         &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
                         false,
                     );
+                    // FLAC/WAV stay selectable, but when the source has no lossless
+                    // stream they'd just upscale a lossy one — warn, like the desktop.
+                    if self.info.as_ref().is_some_and(|i| !i.source_lossless) {
+                        let pal = crate::theme::palette(self.dark);
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.add(crate::icons::img("circle-help", 13.0, pal.fg_dim));
+                            ui.add_space(5.0);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(tl(self.lang, "inicio.lossless_warn"))
+                                        .size(11.5)
+                                        .color(pal.fg_dim),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    }
                 }
             }
             // Trim to a time window (Android only; yt-dlp --download-sections).
@@ -1984,7 +2002,8 @@ impl YoinkApp {
                 [ui.available_width() - 52.0, 42.0],
                 egui::TextEdit::singleline(&mut panel.query)
                     .hint_text(tl(self.lang, "tag.search_hint"))
-                    .margin(egui::Margin::symmetric(10, 0)),
+                    .margin(egui::Margin::symmetric(10, 0))
+                    .align(egui::Align2::LEFT_CENTER),
             );
             let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let go = ui
@@ -2792,7 +2811,9 @@ fn tag_field(ui: &mut egui::Ui, pal: &crate::theme::Palette, label: &str, value:
     ui.add_space(3.0);
     ui.add_sized(
         [ui.available_width(), 38.0],
-        egui::TextEdit::singleline(value).margin(egui::Margin::symmetric(10, 0)),
+        egui::TextEdit::singleline(value)
+            .margin(egui::Margin::symmetric(10, 0))
+            .align(egui::Align2::LEFT_CENTER),
     );
     ui.add_space(8.0);
 }

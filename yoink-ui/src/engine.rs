@@ -117,6 +117,9 @@ pub struct VideoInfo {
     pub has_subs: bool,
     /// The source has a chapter list: without one the "chapters" option is hidden.
     pub has_chapters: bool,
+    /// The source offers a lossless audio stream (FLAC/ALAC/PCM). When false, the
+    /// advanced options warn that FLAC/WAV would just upscale a lossy source.
+    pub source_lossless: bool,
 }
 
 /// What the user chose on Inicio, handed to the engine so the download actually

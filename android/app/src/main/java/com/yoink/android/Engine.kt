@@ -87,6 +87,7 @@ object Engine {
         thumbnail: String,
         hasSubs: Boolean,
         hasChapters: Boolean,
+        hasLossless: Boolean,
     )
 
     // Hands the Rust UI a decoded thumbnail: width×height row-major RGBA8 bytes.
@@ -1180,6 +1181,19 @@ object Engine {
                         lang != "live_chat" && (subs.optJSONArray(lang)?.length() ?: 0) > 0
                     }
                 val hasChapters = !playlist && (j.optJSONArray("chapters")?.length() ?: 0) >= 2
+                // A lossless source (SoundCloud/Bandcamp FLAC, etc.): any format with
+                // a lossless audio codec. YouTube has none, so FLAC/WAV there just
+                // upscales a lossy stream — the UI warns about that.
+                val hasLossless = !playlist && j.optJSONArray("formats")?.let { fmts ->
+                    (0 until fmts.length()).any { i ->
+                        val fo = fmts.optJSONObject(i) ?: return@any false
+                        val ac = fo.optString("acodec").lowercase()
+                        val ext = fo.optString("ext").lowercase()
+                        val aext = fo.optString("audio_ext").lowercase()
+                        ac.startsWith("flac") || ac.startsWith("alac") || ac.startsWith("pcm") ||
+                            ext == "flac" || ext == "wav" || aext == "flac" || aext == "wav"
+                    }
+                } ?: false
                 val thumb = j.optString("thumbnail").takeIf { it.startsWith("http") }
                     ?: j.optJSONArray("thumbnails")?.let { t ->
                         (t.length() - 1 downTo 0).firstNotNullOfOrNull {
@@ -1195,6 +1209,7 @@ object Engine {
                     thumb,
                     hasSubs,
                     hasChapters,
+                    hasLossless,
                 )
                 pushThumbnail(thumb)
             } catch (e: Exception) {
@@ -1212,9 +1227,10 @@ object Engine {
         thumb: String,
         hasSubs: Boolean = false,
         hasChapters: Boolean = false,
+        hasLossless: Boolean = false,
     ) {
         try {
-            nativeInfo(ok, title, uploader, dur, thumb, hasSubs, hasChapters)
+            nativeInfo(ok, title, uploader, dur, thumb, hasSubs, hasChapters, hasLossless)
         } catch (t: Throwable) {
             Log.e("yoink", "nativeInfo failed", t)
         }
