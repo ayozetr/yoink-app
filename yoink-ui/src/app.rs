@@ -62,7 +62,7 @@ const LOUDNESS_TARGETS: [(i32, &str); 21] = [
     (-12, ""),
     (-13, ""),
     (-14, "Spotify/YouTube"),
-    (-15, ""),
+    (-15, "Deezer"),
     (-16, "Apple Music"),
     (-17, ""),
     (-18, ""),
