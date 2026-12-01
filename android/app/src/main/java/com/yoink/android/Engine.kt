@@ -827,7 +827,7 @@ object Engine {
                 for (t in m.tracks) {
                     downloadMusicTrack(
                         t, audioFormat, audioBitrate, embedLyrics, poToken, musicFolders,
-                        Queue.start("${t.artists} - ${t.title}"),
+                        normalizeLufs, url, Queue.start("${t.artists} - ${t.title}"),
                     )
                 }
                 pendingMusic = null

@@ -381,13 +381,6 @@ fn map_format(f: &Value) -> Option<MediaFormat> {
     })
 }
 
-fn keys(v: &Value, key: &str) -> Vec<String> {
-    v.get(key)
-        .and_then(Value::as_object)
-        .map(|m| m.keys().cloned().collect())
-        .unwrap_or_default()
-}
-
 fn fmt_duration(secs: f64) -> String {
     let total = secs as i64;
     let (h, m, s) = (total / 3600, (total % 3600) / 60, total % 60);
@@ -541,15 +534,32 @@ fn map_video(j: &Value) -> VideoInfo {
     audio_langs.sort();
     audio_langs.dedup();
 
-    let subtitle_langs = keys(j, "subtitles");
-    let auto_caption_langs: Vec<String> = keys(j, "automatic_captions")
+    // A language counts only with at least one subtitle file, and a stream's live
+    // chat isn't a subtitle; the same goes for automatic captions below.
+    let sub_langs = |key: &str| -> Vec<String> {
+        j.get(key)
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter(|(lang, files)| {
+                        lang.as_str() != "live_chat"
+                            && files.as_array().is_some_and(|a| !a.is_empty())
+                    })
+                    .map(|(lang, _)| lang.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let subtitle_langs = sub_langs("subtitles");
+    let auto_caption_langs: Vec<String> = sub_langs("automatic_captions")
         .into_iter()
         .filter(|l| !subtitle_langs.contains(l))
         .collect();
     let has_chapters = j
         .get("chapters")
         .and_then(Value::as_array)
-        .map(|c| !c.is_empty())
+        // One chapter spanning the whole video adds nothing to embed.
+        .map(|c| c.len() >= 2)
         .unwrap_or(false);
 
     // VR heuristic (non-strict: the preview card lets the user confirm/override).
@@ -2684,6 +2694,43 @@ async fn main() {
     };
     if let Err(e) = axum::serve(listener, app).await {
         log_line(&format!("server error: {e}"));
+    }
+}
+
+#[cfg(test)]
+mod map_video_tests {
+    use super::map_video;
+    use serde_json::json;
+
+    #[test]
+    fn live_chat_and_empty_languages_are_not_subtitles() {
+        let v = map_video(&json!({
+            "subtitles": {"live_chat": [{"ext": "json"}], "de": []},
+            "automatic_captions": {"live_chat": [{"ext": "json"}]},
+        }));
+        assert!(v.subtitle_langs.is_empty());
+        assert!(v.auto_caption_langs.is_empty());
+    }
+
+    #[test]
+    fn languages_with_files_are_subtitles() {
+        let v = map_video(&json!({
+            "subtitles": {"en": [{"ext": "vtt"}], "live_chat": [{"ext": "json"}]},
+            "automatic_captions": {"en": [{"ext": "vtt"}], "fr": [{"ext": "vtt"}]},
+        }));
+        assert_eq!(v.subtitle_langs, vec!["en".to_string()]);
+        assert_eq!(v.auto_caption_langs, vec!["fr".to_string()]);
+    }
+
+    #[test]
+    fn chapters_need_at_least_two() {
+        let one = map_video(&json!({"chapters": [{"start_time": 0, "title": "All"}]}));
+        assert!(!one.has_chapters);
+        let two = map_video(&json!({"chapters": [
+            {"start_time": 0, "title": "Intro"},
+            {"start_time": 5, "title": "Rest"},
+        ]}));
+        assert!(two.has_chapters);
     }
 }
 
