@@ -1238,32 +1238,56 @@ impl YoinkApp {
         let waiting = items.iter().filter(|i| i.state == S::Queued).count();
         let done = items.iter().filter(|i| i.state == S::Done).count();
         let finished = items.iter().filter(|i| i.state.finished()).count();
-        ui.horizontal(|ui| {
-            let mut parts = Vec::new();
-            if running > 0 {
-                parts.push(format!("{running} {}", tl(self.lang, "cola.running").to_lowercase()));
+        let mut parts = Vec::new();
+        if running > 0 {
+            parts.push(format!("{running} {}", tl(self.lang, "cola.running").to_lowercase()));
+        }
+        if waiting > 0 {
+            parts.push(format!("{waiting} {}", tl(self.lang, "cola.queued")));
+        }
+        if done > 0 {
+            parts.push(format!("{done} {}", tl(self.lang, "cola.completed_n")));
+        }
+        for (state, key) in [(S::Failed, "m.cola.failed"), (S::Canceled, "m.cola.canceled")] {
+            let n = items.iter().filter(|i| i.state == state).count();
+            if n > 0 {
+                parts.push(format!("{n} {}", tl(self.lang, key).to_lowercase()));
             }
-            if waiting > 0 {
-                parts.push(format!("{waiting} {}", tl(self.lang, "cola.queued")));
-            }
-            if done > 0 {
-                parts.push(format!("{done} {}", tl(self.lang, "cola.completed_n")));
-            }
-            for (state, key) in [(S::Failed, "m.cola.failed"), (S::Canceled, "m.cola.canceled")] {
-                let n = items.iter().filter(|i| i.state == state).count();
-                if n > 0 {
-                    parts.push(format!("{n} {}", tl(self.lang, key).to_lowercase()));
-                }
-            }
-            ui.label(RichText::new(parts.join(" · ")).size(13.0).color(pal.fg_dim));
-            if finished > 0 {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tl(self.lang, "cola.clear_done")).clicked() {
+        }
+        let status = parts.join(" · ");
+        // A compact trash icon pinned to the right clears the finished ones; the
+        // status fills the rest and truncates, so a wide button no longer covers
+        // "N ha fallado" on a narrow screen.
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), 30.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                if finished > 0 {
+                    let r = ui
+                        .add(
+                            egui::Button::image(crate::icons::img("trash", 18.0, pal.fg_dim))
+                                .frame(false)
+                                .min_size(egui::vec2(34.0, 30.0)),
+                        )
+                        .on_hover_text(tl(self.lang, "cola.clear_done"));
+                    if r.clicked() {
                         engine.queue_clear_finished();
                     }
-                });
-            }
-        });
+                    ui.add_space(6.0);
+                }
+                let avail = ui.available_width();
+                ui.allocate_ui_with_layout(
+                    egui::vec2(avail, 30.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(status).size(13.0).color(pal.fg_dim))
+                                .truncate(),
+                        );
+                    },
+                );
+            },
+        );
         ui.add_space(10.0);
 
         for item in &items {
