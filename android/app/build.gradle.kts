@@ -13,7 +13,13 @@ android {
         targetSdk = 35
         // Version from the release tag (CI passes -PyoinkVersion=<x.y.z>); the
         // updater compares this against latest.json, so it must match the release.
-        val ver = (project.findProperty("yoinkVersion") as String?) ?: "0.1.0"
+        // With no property, fall back to the desktop's version (desktop/Cargo.toml)
+        // so the Android and desktop builds always report the same version.
+        val desktopVer = rootProject.file("../desktop/Cargo.toml")
+            .takeIf { it.exists() }
+            ?.readText()
+            ?.let { Regex("""(?m)^version\s*=\s*"([^"]+)"""").find(it)?.groupValues?.get(1) }
+        val ver = (project.findProperty("yoinkVersion") as String?) ?: desktopVer ?: "0.1.0"
         versionName = ver
         versionCode = ver.split(".").let {
             (it.getOrNull(0)?.toIntOrNull() ?: 0) * 10000 +

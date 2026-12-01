@@ -1718,9 +1718,15 @@ impl YoinkApp {
         let mut open_terms = false;
         let mut open_licenses = false;
         settings_card(ui, &pal, |ui| {
-            // About (version + GitHub) on top.
+            // About (version + GitHub) on top. "Media Downloader" is the brand
+            // tagline — like the desktop, it's En-only so it's never translated.
             let version = engine.app_version();
-            let about = if version.is_empty() { "Yoink".to_string() } else { format!("Yoink {version}") };
+            let tagline = tl(self.lang, "about.subtitle");
+            let about = if version.is_empty() {
+                format!("Yoink {tagline}")
+            } else {
+                format!("Yoink {tagline} · {version}")
+            };
             detail_row(ui, &pal, tl(self.lang, "set.about"), &about, |ui| {
                 if ui.button("GitHub").clicked() {
                     engine.open_url("https://github.com/ayozetr/yoink-app");
