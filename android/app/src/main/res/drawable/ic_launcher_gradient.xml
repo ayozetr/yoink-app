@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The adaptive-icon background: the logo's dark-purple diagonal gradient
+     (top-left -> bottom-right), so the masked icon keeps the brand tile look. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#370B62"
+        android:endColor="#1B2256"
+        android:type="linear" />
+</shape>
