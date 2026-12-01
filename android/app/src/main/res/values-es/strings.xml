@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="share_title">Descargar con Yoink</string>
+    <string name="share_analyzing">Analizando…</string>
+    <string name="share_video">Vídeo</string>
+    <string name="share_audio">Audio</string>
+    <string name="share_download">Descargar</string>
+    <string name="share_open_app">Abrir en Yoink</string>
+    <string name="share_queued">Descargando en Yoink…</string>
+    <string name="share_failed">No se pudo analizar el enlace</string>
+</resources>

@@ -961,6 +961,89 @@ object Engine {
 
     // Called from Rust when a link needs analyzing (metadata card on Inicio).
     @JvmStatic
+    // Lightweight analyze for the share popup (ShareActivity): resolve a link to
+    // its title + thumbnail URL and hand them back on `cb` (called off the UI
+    // thread). Reuses the cache, so a link the main app already analyzed is
+    // instant, and populates it so opening the app afterwards is too.
+    fun analyzeForShare(url: String, cb: (ok: Boolean, title: String, thumb: String) -> Unit) {
+        meta.execute {
+            try {
+                if (!isHttpUrl(url)) {
+                    cb(false, "enlace no válido", ""); return@execute
+                }
+                infoCache[url]?.let { cb(true, it.title, it.thumb); return@execute }
+                if (!waitUntilReady()) {
+                    cb(false, "el motor aún no está listo", ""); return@execute
+                }
+                if (nativeDetectMusic(url).isNotEmpty()) {
+                    val m = resolveMusic(url)
+                    if (m == null || m.tracks.isEmpty()) {
+                        cb(false, "no se pudo resolver el enlace de música", "")
+                    } else if (m.tracks.size == 1) {
+                        cb(true, "${m.tracks[0].artists} - ${m.tracks[0].title}", m.tracks[0].coverUrl)
+                    } else {
+                        cb(true, m.name, m.coverUrl)
+                    }
+                    return@execute
+                }
+                val req = YoutubeDLRequest(url)
+                req.addOption("-J")
+                req.addOption("--no-playlist")
+                req.addOption("--flat-playlist")
+                req.addOption("--no-warnings")
+                val j = JSONObject(ytdlpMeta(req))
+                val title = j.optString("title")
+                val thumb = j.optString("thumbnail").takeIf { it.startsWith("http") }
+                    ?: j.optJSONArray("thumbnails")?.let { t ->
+                        (t.length() - 1 downTo 0).firstNotNullOfOrNull {
+                            t.optJSONObject(it)?.optString("url")?.takeIf { u -> u.startsWith("http") }
+                        }
+                    } ?: ""
+                val playlist = j.optString("_type") == "playlist"
+                infoCache[url] = LinkInfo(title, j.optString("uploader"), thumb, playlist)
+                cb(true, title, thumb)
+            } catch (t: Throwable) {
+                Log.w("yoink", "analyzeForShare failed", t)
+                cb(false, "no se pudo analizar el enlace", "")
+            }
+        }
+    }
+
+    // Queue a download straight from the share popup, using the options the user
+    // last set in the app (read from the saved prefs blob, whose field order
+    // matches yoink-ui's prefs_blob). `audioOnly` comes from the popup's toggle.
+    fun enqueueShare(url: String, audioOnly: Boolean) {
+        val blob = try {
+            App.appContext.getSharedPreferences("yoink", Context.MODE_PRIVATE).getString("prefs", "")
+        } catch (t: Throwable) {
+            ""
+        }.orEmpty()
+        val f = blob.split('\u001f')
+        fun at(i: Int, d: String) = f.getOrNull(i)?.takeIf { it.isNotEmpty() } ?: d
+        fun boolAt(i: Int, d: Boolean) = when (f.getOrNull(i)) {
+            "1" -> true
+            "0" -> false
+            else -> d
+        }
+        val spec = JSONObject()
+            .put("type", "link")
+            .put("url", url)
+            .put("audioOnly", audioOnly)
+            .put("quality", at(2, "Mejor"))
+            .put("container", at(3, "mp4"))
+            .put("videoCodec", at(18, "H.264"))
+            .put("audioFormat", at(4, "mp3"))
+            .put("audioBitrate", at(5, "320 kbps"))
+            .put("embedSubs", boolAt(6, false))
+            .put("embedChapters", boolAt(7, false))
+            .put("embedLyrics", boolAt(10, true))
+            .put("poToken", boolAt(13, false))
+            .put("musicFolders", boolAt(9, true))
+            .put("normalizeLufs", if (boolAt(8, false)) at(14, "-14").toIntOrNull() ?: 0 else 0)
+            .put("sponsorBlock", boolAt(16, false))
+        enqueueLink(spec)
+    }
+
     fun requestInfo(url: String) {
         meta.execute {
             if (!isHttpUrl(url)) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Strings for the native share popup (ShareActivity). The egui app's own UI is
+     localized in Rust; these follow the device locale. -->
+<resources>
+    <string name="share_title">Download with Yoink</string>
+    <string name="share_analyzing">Analyzing…</string>
+    <string name="share_video">Video</string>
+    <string name="share_audio">Audio</string>
+    <string name="share_download">Download</string>
+    <string name="share_open_app">Open in Yoink</string>
+    <string name="share_queued">Downloading in Yoink…</string>
+    <string name="share_failed">Couldn\'t analyze the link</string>
+</resources>

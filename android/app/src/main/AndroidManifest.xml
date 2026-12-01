@@ -40,7 +40,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Compartir a Yoink: another app shares a link via the share sheet. -->
+        </activity>
+
+        <!-- Compartir a Yoink: another app shares a link via the share sheet.
+             A small popup (dialog theme) over that app, with a one-tap download;
+             "Abrir en Yoink" hands the link to MainActivity for the full UI. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:theme="@style/ShareDialogTheme"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|keyboardHidden|screenSize|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

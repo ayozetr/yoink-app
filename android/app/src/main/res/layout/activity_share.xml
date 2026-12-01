@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The share popup card (ShareActivity): a preview of the shared link with a
+     Vídeo/Audio choice and a one-tap background download. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="320dp"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/share_card_bg"
+    android:padding="18dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/share_title"
+        android:textColor="@color/yoink_text"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="14dp" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="162dp"
+        android:background="@drawable/share_thumb_bg"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/share_thumb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:contentDescription="@null" />
+
+        <ProgressBar
+            android:id="@+id/share_spinner"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_gravity="center"
+            android:indeterminateTint="@color/yoink_text_dim" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/share_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/share_analyzing"
+        android:textColor="@color/yoink_text"
+        android:textSize="15sp"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="16dp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:background="@drawable/bg_toggle_track"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/share_video"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/share_video"
+            android:textColor="@color/yoink_text_dim"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/share_audio"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/share_audio"
+            android:textColor="@color/yoink_text_dim"
+            android:textSize="15sp" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/share_download"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_accent"
+        android:text="@string/share_download"
+        android:textColor="@color/yoink_text"
+        android:textStyle="bold"
+        android:textSize="16sp"
+        android:textAllCaps="false"
+        android:stateListAnimator="@null" />
+
+    <Button
+        android:id="@+id/share_open"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:background="@android:color/transparent"
+        android:text="@string/share_open_app"
+        android:textColor="@color/yoink_text_dim"
+        android:textSize="15sp"
+        android:textAllCaps="false"
+        android:stateListAnimator="@null" />
+</LinearLayout>

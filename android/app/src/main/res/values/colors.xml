@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Colors for the native share popup (ShareActivity), matching the app's dark
+     AMOLED look with a purple accent. The egui app itself is themed in Rust. -->
+<resources>
+    <color name="yoink_card">#17161C</color>
+    <color name="yoink_surface_hi">#232128</color>
+    <color name="yoink_accent">#8B5CF6</color>
+    <color name="yoink_accent_pressed">#7A49EC</color>
+    <color name="yoink_text">#FFFFFF</color>
+    <color name="yoink_text_dim">#9C9AA6</color>
+    <color name="yoink_line">#2C2A33</color>
+</resources>
