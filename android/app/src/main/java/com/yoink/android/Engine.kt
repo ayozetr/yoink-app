@@ -1430,6 +1430,18 @@ object Engine {
     // entry (like a streaming album): fetch the flat entry list, swap the single
     // playlist item for one per entry (added last-first so the queue reads in
     // list order), and download them in order. Runs inside enqueueLink's worker.
+    // The best thumbnail URL for a flat-playlist entry: its `thumbnail`, else the
+    // last (largest) of its `thumbnails` array, else empty.
+    private fun entryThumb(e: JSONObject): String {
+        e.optString("thumbnail").takeIf { it.startsWith("http") }?.let { return it }
+        val arr = e.optJSONArray("thumbnails") ?: return ""
+        var best = ""
+        for (j in 0 until arr.length()) {
+            arr.optJSONObject(j)?.optString("url")?.takeIf { it.startsWith("http") }?.let { best = it }
+        }
+        return best
+    }
+
     private fun expandPlaylist(url: String, spec: JSONObject, queued: Queue.Item) {
         Queue.running(queued, ":resolve")
         val entries = try {
@@ -1465,12 +1477,14 @@ object Engine {
                     .put("single", true)
                     .put("title", e.optString("title"))
                     .put("uploader", "")
-                    .put("thumb", ""),
+                    // The flat listing carries each entry's thumbnail, so the
+                    // queue shows real cover art instead of the kind's icon.
+                    .put("thumb", entryThumb(e)),
             )
         }
         // Add items last-first so the queue shows list order, then download in order.
         val items = specs.reversed()
-            .map { es -> es to Queue.add(es.optString("title").ifEmpty { es.optString("url") }, es.optString("url"), spec.optBoolean("audioOnly"), "", es) }
+            .map { es -> es to Queue.add(es.optString("title").ifEmpty { es.optString("url") }, es.optString("url"), spec.optBoolean("audioOnly"), es.optString("thumb"), es) }
             .reversed()
         Log.i("yoink", "playlist: queued ${items.size} item(s)")
         for ((es, item) in items) {
