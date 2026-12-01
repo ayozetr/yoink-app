@@ -251,7 +251,8 @@ object Engine {
         searchExec.execute {
             if (gen != searchGen.get()) return@execute
             try {
-                val prefix = if (source == "soundcloud") "scsearch8:" else "ytsearch8:"
+                // Ask for a few more than shown: channels and playlists are left out.
+                val prefix = if (source == "soundcloud") "scsearch10:" else "ytsearch10:"
                 val raw = searchJson("$prefix$query", false)
                 if (gen != searchGen.get()) return@execute
                 val out = JSONArray()
@@ -259,7 +260,9 @@ object Engine {
                 val entries = JSONObject(raw).optJSONArray("entries")
                 if (entries != null) {
                     for (i in 0 until entries.length()) {
+                        if (out.length() >= 8) break
                         val e = entries.optJSONObject(i) ?: continue
+                        if (!isPlayableEntry(e)) continue
                         val title = e.optString("title")
                         if (title.isEmpty()) continue
                         var url = e.optString("url")
@@ -305,6 +308,17 @@ object Engine {
                 if (gen == searchGen.get()) nativeSearchResults("[]")
             }
         }
+    }
+
+    // Whether a search entry is something to download (a video or a track), not a
+    // channel, user or playlist page, which a search for an artist's name brings
+    // up first (yt-dlp's YoutubeTab / SoundcloudUser / SoundcloudSet entries).
+    private fun isPlayableEntry(e: JSONObject): Boolean {
+        val ie = e.optString("ie_key")
+        if (ie.isNotEmpty()) return ie == "Youtube" || ie == "Soundcloud"
+        val url = e.optString("url")
+        return listOf("/channel/", "/@", "/c/", "/user/", "/playlist", "/sets/")
+            .none { url.contains(it) }
     }
 
     // A search entry's thumbnail for the results list: the smallest one at least
