@@ -69,7 +69,15 @@ class MainActivity : NativeActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The app is on screen: a finished/failed download is visible in the UI,
+        // so its notification is suppressed while we're in the foreground.
+        App.inForeground = true
         pushDarkMode(resources.configuration)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        App.inForeground = false
     }
 
     // Match the status / navigation bar icons to the app's theme: dark icons on

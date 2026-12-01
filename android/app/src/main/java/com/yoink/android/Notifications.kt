@@ -202,10 +202,13 @@ object Notifications {
     }
 
     fun downloadDone(ctx: Context, title: String) {
+        // No point pinging about a download the user is watching finish on screen.
+        if (App.inForeground) return
         post(ctx, sDownloadDone, title, false)
     }
 
     fun downloadFailed(ctx: Context, title: String) {
+        if (App.inForeground) return
         post(ctx, sDownloadFailed, title, false)
     }
 
