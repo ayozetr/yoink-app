@@ -48,6 +48,9 @@ object Queue {
     }
 
     private const val FILE = "queue.json"
+    // How long a finished download stays visible in the Cola before it's dropped
+    // (it remains in the Historial).
+    private const val AUTOCLEAR_MS = 4000L
     private val items = ArrayList<Item>()
     private val nextId = AtomicInteger(1)
 
@@ -185,6 +188,13 @@ object Queue {
         item.detail = ""
         push()
         save()
+        // A finished download lives on in the Historial, so it needn't linger in
+        // the Cola — drop it after a moment (the user sees it complete first),
+        // leaving the Cola for what's still downloading/pending. Failed and
+        // canceled ones stay put, for retry.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            removeItem(item)
+        }, AUTOCLEAR_MS)
     }
 
     // Mark a download failed with a message, or canceled if it was.

@@ -599,9 +599,9 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("inicio.available", Ja) => "利用可能",
         ("inicio.available", Ko) => "사용 가능",
         ("inicio.lossless_warn", Es) => {
-            "El contenido no tiene audio sin pérdida — FLAC/WAV no disponibles."
+            "El contenido no tiene audio sin pérdida — FLAC/WAV no mejora la calidad."
         }
-        ("inicio.lossless_warn", En) => "This content has no lossless audio — FLAC/WAV unavailable.",
+        ("inicio.lossless_warn", En) => "This content has no lossless audio — FLAC/WAV won't improve quality.",
         ("inicio.lossless_warn", Fr) => "Ce contenu n'a pas d'audio sans perte — FLAC/WAV indisponibles.",
         ("inicio.lossless_warn", De) => "Dieser Inhalt hat kein verlustfreies Audio — FLAC/WAV nicht verfügbar.",
         ("inicio.lossless_warn", It) => "Questo contenuto non ha audio lossless — FLAC/WAV non disponibili.",

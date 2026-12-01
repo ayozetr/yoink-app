@@ -591,11 +591,16 @@ impl YoinkApp {
                         }
                         ui.add_space(10.0);
                     }
-                    ui.heading(match self.tab {
-                        Tab::Inicio => "Yoink",
-                        Tab::Cola => tl(self.lang, "tab.cola"),
-                        Tab::Historial => tl(self.lang, "tab.historial"),
-                        Tab::Ajustes => tl(self.lang, "tab.ajustes"),
+                    // The tag panel takes over the page title with its own name.
+                    ui.heading(if self.tag_panel.is_some() {
+                        tl(self.lang, "tag.title")
+                    } else {
+                        match self.tab {
+                            Tab::Inicio => "Yoink",
+                            Tab::Cola => tl(self.lang, "tab.cola"),
+                            Tab::Historial => tl(self.lang, "tab.historial"),
+                            Tab::Ajustes => tl(self.lang, "tab.ajustes"),
+                        }
                     });
                 });
                 ui.add_space(8.0);
@@ -653,7 +658,11 @@ impl YoinkApp {
         // Central content for the active tab, in a centered column capped at a
         // readable width: full width on a phone, centered on landscape/tablets so
         // text lines and the thumbnail don't stretch across the whole screen.
-        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        // Hide the scroll bar: it's a thin line hugging the right edge on a touch
+        // screen (you flick to scroll), e.g. once "Opciones avanzadas" is expanded.
+        let mut scroll = egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
         if self.scroll_to_top {
             // Pin to the top for this one frame (e.g. opening the legal reader
             // from the bottom of Settings), then let the user scroll freely.
@@ -974,7 +983,7 @@ impl YoinkApp {
                         tl(self.lang, "field.quality"),
                         "q",
                         &mut self.video_quality,
-                        &["2160p 4K", "1440p", "1080p", "720p", "480p", "Mejor"],
+                        &["2160p 4K", "1440p 2K", "1080p HD", "720p", "480p", "Mejor"],
                         false,
                     );
                     // Codec: H.264 by default (plays everywhere); the rest trade
@@ -984,8 +993,10 @@ impl YoinkApp {
                         tl(self.lang, "field.codec"),
                         "vc",
                         &mut self.video_codec,
+                        // Not uppercased: "Auto" should read as "Auto", not "AUTO"
+                        // (the codec names are already in their canonical casing).
                         &["H.264", "H.265", "VP9", "AV1", "Auto"],
-                        true,
+                        false,
                     );
                     // Subtitles and chapters only when the source has them.
                     let (has_subs, has_chapters) = self
@@ -1011,19 +1022,11 @@ impl YoinkApp {
                         &["mp3", "m4a", "opus", "flac", "wav"],
                         true,
                     );
-                    combo_row(
-                        ui,
-                        tl(self.lang, "m.field.bitrate"),
-                        "ab",
-                        &mut self.audio_bitrate,
-                        &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
-                        false,
-                    );
                     // FLAC/WAV stay selectable, but when the source has no lossless
-                    // stream they'd just upscale a lossy one — warn, like the desktop.
+                    // stream they'd just upscale a lossy one — a note under Formato.
                     if self.info.as_ref().is_some_and(|i| !i.source_lossless) {
                         let pal = crate::theme::palette(self.dark);
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.add(crate::icons::img("circle-help", 13.0, pal.fg_dim));
                             ui.add_space(5.0);
@@ -1036,7 +1039,16 @@ impl YoinkApp {
                                 .wrap(),
                             );
                         });
+                        ui.add_space(2.0);
                     }
+                    combo_row(
+                        ui,
+                        tl(self.lang, "m.field.bitrate"),
+                        "ab",
+                        &mut self.audio_bitrate,
+                        &["320 kbps", "256 kbps", "192 kbps", "128 kbps"],
+                        false,
+                    );
                 }
             }
             // Trim to a time window (Android only; yt-dlp --download-sections).
@@ -1983,17 +1995,20 @@ impl YoinkApp {
         };
         let mut close = false;
 
-        // Header: back + title + the entry it's tagging.
+        // A close button + the entry being tagged (the page title above already
+        // reads "Etiquetar audio", so no heading is repeated here).
         ui.horizontal(|ui| {
             if ui
-                .add(egui::Button::image(crate::icons::img("chevron-right", 18.0, pal.fg)).frame(false))
+                .add(egui::Button::image(crate::icons::img("x", 16.0, pal.fg_dim)).frame(false))
                 .clicked()
             {
                 close = true;
             }
-            ui.label(RichText::new(tl(self.lang, "tag.title")).size(20.0).strong().color(pal.fg));
+            ui.add_space(2.0);
+            ui.add(
+                egui::Label::new(RichText::new(&panel.title).size(14.0).color(pal.fg_dim)).truncate(),
+            );
         });
-        ui.label(RichText::new(&panel.title).size(13.0).color(pal.fg_dim));
         ui.add_space(12.0);
 
         // Manual search (prefilled with the guessed artist/title).
@@ -2714,6 +2729,7 @@ fn combo_row(
     row(ui, label, |ui| {
         egui::ComboBox::from_id_salt(id)
             .width(118.0)
+            .popup_style(egui::style::StyleModifier::new(hide_combo_scrollbar))
             .selected_text(shown(selected))
             .show_ui(ui, |ui| {
                 for o in options {
