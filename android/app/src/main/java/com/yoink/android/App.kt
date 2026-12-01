@@ -60,10 +60,7 @@ class App : Application() {
                     try {
                         val status = YoutubeDL.getInstance()
                             .updateYoutubeDL(this, YoutubeDL.UpdateChannel.NIGHTLY)
-                        prefs.edit()
-                            .putLong("ytdlp_updated_at", System.currentTimeMillis())
-                            .putInt("ytdlp_updated_app", appVersion)
-                            .apply()
+                        markYtdlpUpdated(this)
                         Engine.report(0, "yt-dlp: $status")
                     } catch (e: Exception) {
                         // Offline or GitHub down: the yt-dlp on disk still works.
@@ -73,6 +70,7 @@ class App : Application() {
                     Log.i("yoink", "yt-dlp update took ${System.currentTimeMillis() - started} ms")
                 }
                 Engine.ready = true
+                Engine.pushAbout()
                 Engine.report(0, "motor listo (yt-dlp + ffmpeg)")
             } catch (e: Exception) {
                 Log.e("yoink", "init youtubedl-android failed", e)
@@ -90,6 +88,16 @@ class App : Application() {
 
     companion object {
         lateinit var appContext: Application
+
+        // Note a successful yt-dlp update, so the startup one waits a day.
+        fun markYtdlpUpdated(ctx: Context) {
+            @Suppress("DEPRECATION")
+            val appVersion = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionCode
+            ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE).edit()
+                .putLong("ytdlp_updated_at", System.currentTimeMillis())
+                .putInt("ytdlp_updated_app", appVersion)
+                .apply()
+        }
 
         // How often the startup yt-dlp update runs at most.
         private const val YTDLP_UPDATE_EVERY_MS = 24L * 60 * 60 * 1000

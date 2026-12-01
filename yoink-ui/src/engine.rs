@@ -266,6 +266,27 @@ pub trait DownloadEngine {
         Vec::new()
     }
 
+    /// The app's version ("1.4.0"), empty if unknown.
+    fn app_version(&self) -> String {
+        String::new()
+    }
+    /// The downloader's own yt-dlp version, empty when the platform doesn't
+    /// manage one (the Ajustes yt-dlp section only shows with one).
+    fn ytdlp_version(&self) -> String {
+        String::new()
+    }
+    /// The last yt-dlp action's state: "updating", "updated", "uptodate",
+    /// "failed", "clearing", "cleared" or empty.
+    fn ytdlp_status(&self) -> String {
+        String::new()
+    }
+    /// Update yt-dlp now (after any download in progress).
+    fn ytdlp_update(&self) {}
+    /// Clear yt-dlp's cache (after any download in progress).
+    fn ytdlp_clear_cache(&self) {}
+    /// Open a web page in the system browser.
+    fn open_url(&self, _url: &str) {}
+
     /// Stop a queued or running download.
     fn queue_cancel(&self, _id: &str) {}
     /// Start a failed or canceled download again.

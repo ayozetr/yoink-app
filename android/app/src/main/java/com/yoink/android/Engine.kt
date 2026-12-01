@@ -115,6 +115,10 @@ object Engine {
     @JvmStatic
     external fun nativeHistoryThumb(id: String, width: Int, height: Int, pixels: ByteArray)
 
+    // Tells the Rust UI the app's version, its yt-dlp's and the last yt-dlp action.
+    @JvmStatic
+    external fun nativeAbout(app: String, ytdlp: String, status: String)
+
     // Tells the Rust UI whether the system is in dark mode (the "System" theme).
     @JvmStatic
     external fun nativeSystemDark(dark: Boolean)
@@ -514,6 +518,79 @@ object Engine {
         val msg = e.message.orEmpty()
         val line = msg.lineSequence().lastOrNull { it.contains("ERROR:") } ?: msg.lineSequence().firstOrNull()
         return line.orEmpty().substringAfter("ERROR:").trim().take(300)
+    }
+
+    // --- Ajustes: about and yt-dlp ------------------------------------------------
+
+    @Volatile
+    private var ytdlpStatus = ""
+
+    // Hand Ajustes the versions and the last yt-dlp action's state.
+    fun pushAbout(status: String = ytdlpStatus) {
+        ytdlpStatus = status
+        val ctx = App.appContext
+        val app = try {
+            @Suppress("DEPRECATION")
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val ytdlp = if (ready) (try { YoutubeDL.getInstance().version(ctx) } catch (_: Throwable) { null } ?: "") else ""
+        try {
+            nativeAbout(app, ytdlp, status)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // Called from Rust (Ajustes): update yt-dlp now, after any running download
+    // (on the io worker), and say how it went.
+    @JvmStatic
+    fun ytdlpUpdate(@Suppress("UNUSED_PARAMETER") ignored: String) {
+        pushAbout("updating")
+        io.execute {
+            val status = try {
+                val before = YoutubeDL.getInstance().version(App.appContext)
+                YoutubeDL.getInstance().updateYoutubeDL(App.appContext, YoutubeDL.UpdateChannel.NIGHTLY)
+                App.markYtdlpUpdated(App.appContext)
+                if (YoutubeDL.getInstance().version(App.appContext) != before) "updated" else "uptodate"
+            } catch (t: Throwable) {
+                Log.w("yoink", "yt-dlp update failed", t)
+                "failed"
+            }
+            pushAbout(status)
+        }
+    }
+
+    // Called from Rust (Ajustes): clear yt-dlp's cache (signature / PO token
+    // caches that can go stale), after any running download.
+    @JvmStatic
+    fun ytdlpClearCache(@Suppress("UNUSED_PARAMETER") ignored: String) {
+        pushAbout("clearing")
+        io.execute {
+            val status = try {
+                val req = YoutubeDLRequest(emptyList())
+                req.addOption("--rm-cache-dir")
+                YoutubeDL.getInstance().execute(req)
+                "cleared"
+            } catch (t: Throwable) {
+                Log.w("yoink", "yt-dlp cache clear failed", t)
+                "failed"
+            }
+            pushAbout(status)
+        }
+    }
+
+    // Called from Rust (Ajustes › About): open a web page in the browser.
+    @JvmStatic
+    fun openUrl(url: String) {
+        if (!url.startsWith("https://")) return
+        try {
+            App.appContext.startActivity(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (t: Throwable) {
+            Log.w("yoink", "openUrl failed", t)
+        }
     }
 
     // --- Cola ---------------------------------------------------------------------

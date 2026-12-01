@@ -70,6 +70,9 @@ type SearchThumb = (String, u32, u32, Vec<u8>);
 static SEARCH_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
 /// Card thumbnails pushed from Kotlin as (key, width, height, rgba).
 static HIST_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
+/// What Ajustes shows about the app and its yt-dlp, pushed from Kotlin:
+/// (app version, yt-dlp version, yt-dlp status).
+static ABOUT: Mutex<(String, String, String)> = Mutex::new((String::new(), String::new(), String::new()));
 /// The system's dark mode pushed from Kotlin: 0 unknown, 1 light, 2 dark.
 static SYSTEM_DARK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -170,6 +173,24 @@ impl DownloadEngine for JniEngine {
     }
     fn take_thumbs(&self) -> Vec<SearchThumb> {
         HIST_THUMBS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+    }
+    fn app_version(&self) -> String {
+        ABOUT.lock().map(|a| a.0.clone()).unwrap_or_default()
+    }
+    fn ytdlp_version(&self) -> String {
+        ABOUT.lock().map(|a| a.1.clone()).unwrap_or_default()
+    }
+    fn ytdlp_status(&self) -> String {
+        ABOUT.lock().map(|a| a.2.clone()).unwrap_or_default()
+    }
+    fn ytdlp_update(&self) {
+        call_engine_string("", "ytdlpUpdate");
+    }
+    fn ytdlp_clear_cache(&self) {
+        call_engine_string("", "ytdlpClearCache");
+    }
+    fn open_url(&self, url: &str) {
+        call_engine_string(url, "openUrl");
     }
     fn queue_cancel(&self, id: &str) {
         call_engine_string(id, "queueCancel");
@@ -451,6 +472,26 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistoryThumb<'l>(
     }
     if let Ok(mut g) = HIST_THUMBS.lock() {
         g.push((id, w, h, bytes));
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin with the app's version, its yt-dlp's and the state of the
+/// last yt-dlp action (see `DownloadEngine::ytdlp_status`).
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeAbout<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    app: JString<'l>,
+    ytdlp: JString<'l>,
+    status: JString<'l>,
+) {
+    let mut g = |s: &JString<'l>| -> String { env.get_string(s).map(Into::into).unwrap_or_default() };
+    let about = (g(&app), g(&ytdlp), g(&status));
+    if let Ok(mut a) = ABOUT.lock() {
+        *a = about;
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();

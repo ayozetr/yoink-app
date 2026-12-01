@@ -1561,110 +1561,147 @@ impl YoinkApp {
     // ---- Ajustes ----------------------------------------------------------
 
     fn ajustes(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
-        section(ui, &tl(self.lang, "m.sec.appearance").to_uppercase());
-        row(ui, tl(self.lang, "set.theme"), |ui| {
-            let modes = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
-            let labels = [
-                tl(self.lang, "theme.system"),
-                tl(self.lang, "theme.light"),
-                tl(self.lang, "theme.dark"),
-            ];
-            let current = modes.iter().position(|m| *m == self.theme_mode).unwrap_or(0);
-            if let Some(i) = segmented_n(ui, 228.0, 36.0, current, &labels, self.dark) {
-                self.theme_mode = modes[i];
-                let dark = match self.theme_mode {
-                    ThemeMode::System => engine.system_dark().unwrap_or(true),
-                    ThemeMode::Dark => true,
-                    ThemeMode::Light => false,
-                };
-                if dark != self.dark {
-                    self.dark = dark;
-                    crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
-                }
-            }
-        });
-        row(ui, tl(self.lang, "set.language"), |ui| {
-            let system = tl(self.lang, "lang.system").to_string();
-            let shown = if self.lang_system { system.clone() } else { self.lang.label().to_string() };
-            egui::ComboBox::from_id_salt("lang")
-                .width(150.0)
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(self.lang_system, format!("{system} ({})", self.device_lang.label()))
-                        .clicked()
-                    {
-                        self.lang_system = true;
-                        self.lang = self.device_lang;
-                    }
-                    for l in Lang::ALL {
-                        if ui.selectable_label(!self.lang_system && self.lang == l, l.label()).clicked() {
-                            self.lang_system = false;
-                            self.lang = l;
-                        }
-                    }
-                });
-        });
-        ui.add_space(6.0);
-        ui.separator();
+        let pal = crate::theme::palette(self.dark);
 
-        section(ui, &tl(self.lang, "set.downloads").to_uppercase());
-        // Download folder: a picker button (Android opens the system folder
-        // picker) plus the current destination below. Only platforms that
-        // override download_dir/pick_folder show a real path here.
-        if engine.download_dir().is_some() || cfg!(target_os = "android") {
-            row(ui, tl(self.lang, "m.set.folder"), |ui| {
-                if ui.button(tl(self.lang, "m.set.folder.pick")).clicked() {
-                    // Open the in-app browser at the current folder (or the
-                    // shared-storage root), so no system picker is launched.
-                    self.browse = Some(
-                        engine
-                            .download_dir()
-                            .unwrap_or_else(|| "/storage/emulated/0".to_string()),
-                    );
+        // Appearance.
+        section(ui, &tl(self.lang, "m.sec.appearance").to_uppercase());
+        settings_card(ui, &pal, |ui| {
+            row(ui, tl(self.lang, "set.theme"), |ui| {
+                let modes = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
+                let labels = [
+                    tl(self.lang, "theme.system"),
+                    tl(self.lang, "theme.light"),
+                    tl(self.lang, "theme.dark"),
+                ];
+                let current = modes.iter().position(|m| *m == self.theme_mode).unwrap_or(0);
+                if let Some(i) = segmented_n(ui, 216.0, 34.0, current, &labels, self.dark) {
+                    self.theme_mode = modes[i];
+                    let dark = match self.theme_mode {
+                        ThemeMode::System => engine.system_dark().unwrap_or(true),
+                        ThemeMode::Dark => true,
+                        ThemeMode::Light => false,
+                    };
+                    if dark != self.dark {
+                        self.dark = dark;
+                        crate::theme::apply(ui.ctx(), self.dark, self.heading_family.clone());
+                    }
                 }
             });
-            let dir = engine
-                .download_dir()
-                .unwrap_or_else(|| "Download/Yoink".to_string());
-            ui.label(RichText::new(dir).small().color(ui.visuals().weak_text_color()));
-            ui.add_space(4.0);
-        }
-        toggle_row(ui, tl(self.lang, "set.normalize"), &mut self.normalize_audio);
-        if self.normalize_audio {
-            row(ui, tl(self.lang, "set.loudness"), |ui| {
-                egui::ComboBox::from_id_salt("lufs")
+            card_divider(ui, &pal);
+            row(ui, tl(self.lang, "set.language"), |ui| {
+                let system = tl(self.lang, "lang.system").to_string();
+                let shown = if self.lang_system { system.clone() } else { self.lang.label().to_string() };
+                egui::ComboBox::from_id_salt("lang")
                     .width(150.0)
-                    .selected_text(format!("{} LUFS", self.normalize_lufs))
+                    .selected_text(shown)
                     .show_ui(ui, |ui| {
-                        for (lufs, what) in LOUDNESS_TARGETS {
-                            let text = if what.is_empty() {
-                                format!("{lufs} LUFS")
-                            } else {
-                                format!("{lufs} · {what}")
-                            };
-                            ui.selectable_value(&mut self.normalize_lufs, lufs, text);
+                        if ui
+                            .selectable_label(self.lang_system, format!("{system} ({})", self.device_lang.label()))
+                            .clicked()
+                        {
+                            self.lang_system = true;
+                            self.lang = self.device_lang;
+                        }
+                        for l in Lang::ALL {
+                            if ui.selectable_label(!self.lang_system && self.lang == l, l.label()).clicked() {
+                                self.lang_system = false;
+                                self.lang = l;
+                            }
                         }
                     });
             });
-        }
-        toggle_row(ui, tl(self.lang, "set.music_folders"), &mut self.music_folders);
-        toggle_row(ui, tl(self.lang, "set.lyrics"), &mut self.fetch_lyrics);
-        ui.add_space(6.0);
-        ui.separator();
-
-        section(ui, &tl(self.lang, "m.sec.app").to_uppercase());
-        toggle_row(ui, tl(self.lang, "set.updates"), &mut self.check_updates);
-        toggle_row(ui, tl(self.lang, "m.set.po_token"), &mut self.po_token);
-
-        ui.add_space(16.0);
-        ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new("Yoink 0.1.0 · yt-dlp + ffmpeg")
-                    .color(ui.visuals().weak_text_color())
-                    .size(12.0),
-            );
         });
+
+        // Downloads.
+        section(ui, &tl(self.lang, "set.downloads").to_uppercase());
+        settings_card(ui, &pal, |ui| {
+            if engine.download_dir().is_some() || cfg!(target_os = "android") {
+                let dir = engine.download_dir().unwrap_or_else(|| "Download/Yoink".to_string());
+                // The folder under its label, the picker on the right.
+                let mut pick = false;
+                detail_row(ui, &pal, tl(self.lang, "m.set.folder"), &dir, |ui| {
+                    pick = ui.button(tl(self.lang, "m.set.folder.pick")).clicked();
+                });
+                if pick {
+                    // The in-app browser at the current folder (no system picker).
+                    self.browse = Some(engine.download_dir().unwrap_or_else(|| "/storage/emulated/0".to_string()));
+                }
+                card_divider(ui, &pal);
+            }
+            help_toggle(ui, &pal, tl(self.lang, "set.normalize"), tl(self.lang, "m.set.normalize_help"), &mut self.normalize_audio);
+            if self.normalize_audio {
+                row(ui, tl(self.lang, "set.loudness"), |ui| {
+                    egui::ComboBox::from_id_salt("lufs")
+                        .width(150.0)
+                        .selected_text(format!("{} LUFS", self.normalize_lufs))
+                        .show_ui(ui, |ui| {
+                            for (lufs, what) in LOUDNESS_TARGETS {
+                                let text = if what.is_empty() {
+                                    format!("{lufs} LUFS")
+                                } else {
+                                    format!("{lufs} · {what}")
+                                };
+                                ui.selectable_value(&mut self.normalize_lufs, lufs, text);
+                            }
+                        });
+                });
+            }
+            card_divider(ui, &pal);
+            help_toggle(ui, &pal, tl(self.lang, "set.music_folders"), tl(self.lang, "m.set.music_folders_help"), &mut self.music_folders);
+            card_divider(ui, &pal);
+            help_toggle(ui, &pal, tl(self.lang, "set.lyrics"), tl(self.lang, "m.set.lyrics_help"), &mut self.fetch_lyrics);
+        });
+
+        // yt-dlp: the platform's own copy (Android), when it reports one.
+        let ytdlp = engine.ytdlp_version();
+        if !ytdlp.is_empty() {
+            section(ui, "YT-DLP");
+            settings_card(ui, &pal, |ui| {
+                let status = engine.ytdlp_status();
+                let busy = status == "updating" || status == "clearing";
+                let note = match status.as_str() {
+                    "updating" => tl(self.lang, "m.set.updating").to_string(),
+                    "updated" => tl(self.lang, "m.set.updated").to_string(),
+                    "uptodate" => tl(self.lang, "about.uptodate").to_string(),
+                    "failed" => tl(self.lang, "m.cola.failed").to_string(),
+                    _ => String::new(),
+                };
+                let detail = if note.is_empty() { ytdlp.clone() } else { format!("{ytdlp} · {note}") };
+                detail_row(ui, &pal, tl(self.lang, "m.set.version"), &detail, |ui| {
+                    if ui.add_enabled(!busy, egui::Button::new(tl(self.lang, "m.update.action"))).clicked() {
+                        engine.ytdlp_update();
+                    }
+                });
+                card_divider(ui, &pal);
+                let cache_note = match status.as_str() {
+                    "clearing" => tl(self.lang, "m.set.clearing"),
+                    "cleared" => tl(self.lang, "m.set.cleared"),
+                    _ => tl(self.lang, "m.set.cache_help"),
+                };
+                detail_row(ui, &pal, tl(self.lang, "set.clear_cache"), cache_note, |ui| {
+                    if ui.add_enabled(!busy, egui::Button::new(tl(self.lang, "set.clear_cache_btn"))).clicked() {
+                        engine.ytdlp_clear_cache();
+                    }
+                });
+                card_divider(ui, &pal);
+                help_toggle(ui, &pal, tl(self.lang, "m.set.po_token"), tl(self.lang, "m.set.po_token_help"), &mut self.po_token);
+            });
+        }
+
+        // App + about.
+        section(ui, &tl(self.lang, "m.sec.app").to_uppercase());
+        settings_card(ui, &pal, |ui| {
+            help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
+            card_divider(ui, &pal);
+            let version = engine.app_version();
+            let about = if version.is_empty() { "Yoink".to_string() } else { format!("Yoink {version}") };
+            detail_row(ui, &pal, tl(self.lang, "set.about"), &about, |ui| {
+                if ui.button("GitHub").clicked() {
+                    engine.open_url("https://github.com/ayozetr/yoink-app");
+                }
+            });
+        });
+        ui.add_space(12.0);
     }
 
     /// The in-app folder browser (Android): navigate shared storage and pick a
@@ -1768,9 +1805,70 @@ impl YoinkApp {
 
 // ---- small shared widgets -------------------------------------------------
 
-/// A dim, slightly emphasized row label.
+/// A row's label, in the text colour (like the settings cards' labels).
 fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).color(ui.visuals().weak_text_color()).strong());
+    ui.label(RichText::new(text).color(ui.visuals().text_color()));
+}
+
+/// A settings group: rounded card, rows inside separated by `card_divider`.
+fn settings_card(ui: &mut egui::Ui, pal: &crate::theme::Palette, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(pal.surface)
+        .stroke(egui::Stroke::new(1.0, pal.line))
+        .corner_radius(egui::CornerRadius::same(14))
+        .inner_margin(egui::Margin::symmetric(14, 4))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.style_mut().interaction.selectable_labels = false;
+            add(ui);
+        });
+    ui.add_space(14.0);
+}
+
+/// A hairline between rows of a settings card.
+fn card_divider(ui: &mut egui::Ui, pal: &crate::theme::Palette) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(r, egui::CornerRadius::ZERO, pal.line);
+}
+
+/// A row with a label over a dim second line, and `add` on the right.
+fn detail_row(
+    ui: &mut egui::Ui,
+    pal: &crate::theme::Palette,
+    label: &str,
+    detail: &str,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let right_w = 104.0;
+        ui.vertical(|ui| {
+            ui.set_width((ui.available_width() - right_w).max(80.0));
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(label).color(pal.fg));
+            ui.add(egui::Label::new(RichText::new(detail).size(12.5).color(pal.fg_dim)).wrap());
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+    });
+    ui.add_space(8.0);
+}
+
+/// A switch row with a short explanation under its label.
+fn help_toggle(ui: &mut egui::Ui, pal: &crate::theme::Palette, label: &str, help: &str, on: &mut bool) {
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let right_w = 64.0;
+        ui.vertical(|ui| {
+            ui.set_width((ui.available_width() - right_w).max(80.0));
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(label).color(pal.fg));
+            ui.add(egui::Label::new(RichText::new(help).size(12.5).color(pal.fg_dim)).wrap());
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            toggle(ui, on);
+        });
+    });
+    ui.add_space(8.0);
 }
 
 /// An uppercase section header for the settings list.
