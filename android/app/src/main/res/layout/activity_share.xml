@@ -1,21 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- The share popup (ShareActivity): a full-screen scrim (tap to dismiss) with a
-     centered card — a preview of the shared link, a Vídeo/Audio choice, and a
-     one-tap background download. The scrim is the activity's own opaque window
-     (not a translucent dialog), so OEM shells don't float the app behind it. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/share_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:clickable="true"
-    android:focusable="true">
-
-<LinearLayout
+<!-- The share popup card (ShareActivity): a preview of the shared link with a
+     Vídeo/Audio choice and a one-tap background download. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="320dp"
     android:layout_height="wrap_content"
-    android:layout_gravity="center"
-    android:clickable="true"
     android:orientation="vertical"
     android:background="@drawable/share_card_bg"
     android:padding="18dp">
@@ -115,4 +104,3 @@
         android:textAllCaps="false"
         android:stateListAnimator="@null" />
 </LinearLayout>
-</FrameLayout>

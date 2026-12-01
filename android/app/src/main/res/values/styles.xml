@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
-    <!-- The share popup. It must NOT be a translucent window: ColorOS (and some
-         other OEM shells) render a translucent activity launched over another
-         app as a floating freeform window, so the app you shared from shows up
-         as a little resizable window behind the card. Instead the activity is a
-         normal opaque, full-screen one that paints its own dim scrim (the root
-         layout's background) with the card centered on top; a tap on the scrim
-         (handled in code) closes it. The scrim replaces the live app behind, so
-         there's no translucent surface for the shell to float. -->
-    <style name="ShareDialogTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/share_scrim</item>
-        <item name="android:windowContentOverlay">@null</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+    <!-- The share popup floats as a dialog over the app you shared from: it dims
+         what's behind, centers a card, and closes on a tap outside. The window
+         itself is transparent so our own rounded card drawable shows.
+         (Note: on ColorOS the whole activity may still be wrapped in an OEM
+         "flexible / floating window" when launched from a share — that's a
+         device setting, "Share via floating window", not something the app
+         controls.) -->
+    <style name="ShareDialogTheme" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.55</item>
         <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
     </style>
 </resources>
