@@ -764,6 +764,7 @@ object Engine {
                 if (f.size >= 3 && f[1].startsWith("https://")) {
                     pendingUpdate = f[1] to f[2]
                     Log.i("yoink", "update available: ${f[0]}")
+                    Notifications.updateAvailable(App.appContext, f[0])
                 }
             } catch (t: Throwable) {
                 Log.w("yoink", "checkUpdate failed", t)
@@ -797,6 +798,16 @@ object Engine {
                 report(-1, "error al actualizar: ${t.message}")
             }
         }
+    }
+
+    // Called from Rust (the "Notifications" toggle, and once at startup): persist
+    // whether the app may post notifications, and when turning it on, ask for the
+    // POST_NOTIFICATIONS runtime permission on Android 13+.
+    @JvmStatic
+    fun setNotifications(enabled: String) {
+        val on = enabled == "1"
+        Notifications.setEnabled(App.appContext, on)
+        if (on) MainActivity.requestNotificationPermission()
     }
 
     // Download the update APK to the cache dir (https only, size-capped).
@@ -1260,6 +1271,7 @@ object Engine {
                     }
                 }
                 Queue.finish(queued, title)
+                Notifications.downloadDone(App.appContext, title)
                 History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
             } catch (e: Exception) {
                 Log.e("yoink", "download failed", e)

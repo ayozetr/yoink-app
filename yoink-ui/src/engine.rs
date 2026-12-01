@@ -221,6 +221,11 @@ pub trait DownloadEngine {
         String::new()
     }
 
+    /// Enable or disable the platform's system notifications (a finished
+    /// download, a newer release). The UI calls it once at startup and whenever
+    /// the toggle changes. Default: no-op (that platform doesn't notify here).
+    fn set_notifications(&self, _on: bool) {}
+
     /// Run a live search for `query` on `source` ("youtube"/"soundcloud"); results
     /// arrive via `take_search`. Default: no-op.
     fn search(&self, _query: &str, _source: &str) {}

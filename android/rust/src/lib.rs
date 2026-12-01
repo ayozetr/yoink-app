@@ -150,6 +150,9 @@ impl DownloadEngine for JniEngine {
     fn install_update(&self) {
         call_engine_string("", "installUpdate");
     }
+    fn set_notifications(&self, on: bool) {
+        call_engine_string(if on { "1" } else { "0" }, "setNotifications");
+    }
     fn search(&self, query: &str, source: &str) {
         call_engine_string(&format!("{source}\u{1f}{query}"), "search");
     }

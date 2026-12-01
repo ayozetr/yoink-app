@@ -102,6 +102,10 @@ pub struct YoinkApp {
     pub music_folders: bool,
     pub fetch_lyrics: bool,
     pub check_updates: bool,
+    /// Let the app post system notifications (a finished download, a new version).
+    /// Android backs it with a channel + POST_NOTIFICATIONS; other platforms
+    /// ignore it. Kotlin persists the same flag, so no startup push is needed.
+    pub notifications: bool,
     /// Mint a YouTube PO token in a WebView to clear the "confirm you're not a
     /// bot" wall (Android only; opt-in, like the desktop's auto mode). The engine
     /// decides whether to act on it.
@@ -207,6 +211,7 @@ impl Default for YoinkApp {
             music_folders: true,
             fetch_lyrics: true,
             check_updates: true,
+            notifications: true,
             po_token: false,
             screen_h: 0.0,
             safe_top: 0.0,
@@ -278,6 +283,7 @@ impl YoinkApp {
             if self.lang_system { "system" } else { self.lang.code() }.to_string(),
             b(self.po_token).to_string(),
             self.normalize_lufs.to_string(),
+            b(self.notifications).to_string(),
         ]
         .join("\u{1f}")
     }
@@ -338,6 +344,7 @@ impl YoinkApp {
                 self.normalize_lufs = lufs;
             }
         }
+        self.notifications = bool_at(15, self.notifications);
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -1762,6 +1769,13 @@ impl YoinkApp {
             card_divider(ui, &pal);
             // Check on launch (the toggle), below the manual check.
             help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
+            card_divider(ui, &pal);
+            // System notifications (finished download, new version).
+            let notif_before = self.notifications;
+            help_toggle(ui, &pal, tl(self.lang, "set.notifications"), tl(self.lang, "m.set.notifications_help"), &mut self.notifications);
+            if self.notifications != notif_before {
+                engine.set_notifications(self.notifications);
+            }
             card_divider(ui, &pal);
             // Support the project (Ko-fi): short label, the link below it.
             detail_row(ui, &pal, tl(self.lang, "about.support"), "ko-fi.com/ayozetr", |ui| {

@@ -11,6 +11,8 @@
     <!-- Install a downloaded update APK (verified by minisign first). The user
          still confirms each install in the system prompt. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Post notifications on a finished download / a new version (Android 13+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".App"

@@ -2,8 +2,10 @@
 // Copyright (C) 2026 Ayoze Torres
 package com.yoink.android
 
+import android.Manifest
 import android.app.NativeActivity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -21,6 +23,9 @@ class MainActivity : NativeActivity() {
         current = java.lang.ref.WeakReference(this)
         applyBars()
         ensureStoragePermission()
+        // Ask for notification permission on first launch when notifications are
+        // on (Android 13+); the toggle re-asks if it was turned on later.
+        if (Notifications.enabled(this)) requestNotificationPermission()
         // A share that cold-starts the app: the native UI isn't up yet, so the
         // URL is stashed on the Rust side and the first frame picks it up.
         handleShare(intent)
@@ -86,6 +91,25 @@ class MainActivity : NativeActivity() {
             darkBars = dark
             val activity = current?.get() ?: return
             activity.runOnUiThread { activity.applyBars() }
+        }
+
+        private const val REQ_NOTIFICATIONS = 42
+
+        // Ask for POST_NOTIFICATIONS on Android 13+ if not already granted. A no-op
+        // on older versions (the permission is implicit) and when already granted.
+        fun requestNotificationPermission() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    activity.requestPermissions(
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        REQ_NOTIFICATIONS,
+                    )
+                }
+            }
         }
     }
 
