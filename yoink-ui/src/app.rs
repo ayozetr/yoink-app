@@ -2320,7 +2320,7 @@ impl YoinkApp {
                             ui.vertical_centered(|ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 7.0;
-                                    for c in ["SoundCloud", "Spotify"] {
+                                    for c in ["SoundCloud", "Vimeo"] {
                                         onboard_chip(ui, &pal, c);
                                     }
                                 });
@@ -2356,7 +2356,18 @@ impl YoinkApp {
                                         ui.add_space(10.0);
                                         ui.vertical(|ui| {
                                             ui.label(RichText::new(t("CARPETA", "FOLDER")).size(10.0).color(pal.fg_dim));
-                                            ui.label(RichText::new(dir.rsplit('/').next().map(|s| format!("…/{s}")).unwrap_or(dir.clone())).size(13.0).strong().color(pal.fg));
+                                            // The last two real path segments (e.g. "Download/Yoink"),
+                                            // whatever the folder actually is — never a localized guess.
+                                            let short = {
+                                                let d = dir.trim_end_matches('/');
+                                                let mut it = d.rsplit('/');
+                                                match (it.next(), it.next()) {
+                                                    (Some(a), Some(b)) if !b.is_empty() => format!("{b}/{a}"),
+                                                    (Some(a), _) => a.to_string(),
+                                                    _ => dir.clone(),
+                                                }
+                                            };
+                                            ui.label(RichText::new(short).size(13.0).strong().color(pal.fg));
                                         });
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                             if ui.button(t("Cambiar", "Change")).clicked() {
