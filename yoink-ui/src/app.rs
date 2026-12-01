@@ -196,6 +196,11 @@ pub struct YoinkApp {
     /// and the legal reader share one `ScrollArea`, so opening the reader from the
     /// bottom of Settings would otherwise land mid-page; set this when it opens.
     scroll_to_top: bool,
+    /// Last vertical offset of the shared scroll area, to notice when the page is
+    /// scrolled so an open ComboBox popup can be dismissed (on a touch screen a
+    /// scroll doesn't count as the click-outside that would otherwise close it,
+    /// so the popup hangs anchored to the top of the page).
+    last_scroll_off: f32,
     /// Where a touch press began (position + time), to detect a left/right swipe
     /// that moves between tabs.
     swipe_start: Option<(egui::Pos2, f64)>,
@@ -271,6 +276,7 @@ impl Default for YoinkApp {
             browse: None,
             legal: None,
             scroll_to_top: false,
+            last_scroll_off: 0.0,
             swipe_start: None,
             anim_tab: Tab::Inicio,
             anim_at: 0.0,
@@ -611,7 +617,7 @@ impl YoinkApp {
         if raw < 1.0 {
             ui.ctx().request_repaint();
         }
-        scroll.show(ui, |ui| {
+        let scroll_out = scroll.show(ui, |ui| {
                 ui.add_space(6.0 + (1.0 - eased) * 10.0);
                 // A side gutter on phones; centered and width-capped on wide
                 // screens so lines and the thumbnail don't stretch edge to edge.
@@ -641,6 +647,16 @@ impl YoinkApp {
                 });
                 ui.add_space(12.0);
             });
+
+        // Dismiss an open ComboBox popup (e.g. the language picker) as soon as the
+        // page is scrolled, so it doesn't stay pinned to the top while you move
+        // through the list — a touch scroll isn't a click-outside, so egui won't
+        // close it on its own.
+        let off = scroll_out.state.clamped_offset().y;
+        if (off - self.last_scroll_off).abs() > 2.0 && egui::Popup::is_any_open(ui.ctx()) {
+            egui::Popup::close_all(ui.ctx());
+        }
+        self.last_scroll_off = off;
 
         // Swipe left/right to move between tabs (touch). We read the touch Start /
         // End events (which carry explicit positions, so a one-frame fling still
