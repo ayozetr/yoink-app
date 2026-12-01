@@ -417,8 +417,12 @@ impl YoinkApp {
                 tl(self.lang, "notif.newyear_body"),
                 tl(self.lang, "notif.lunar_title"),
                 tl(self.lang, "notif.lunar_body"),
-                // Whether to also greet on the Lunar New Year (app is in Chinese).
-                if self.lang == Lang::Zh { "1" } else { "0" },
+                tl(self.lang, "notif.diwali_title"),
+                tl(self.lang, "notif.diwali_body"),
+                // Also greet on the Lunar New Year (Chinese 春节 / Korean 설날)…
+                if self.lang == Lang::Zh || self.lang == Lang::Ko { "1" } else { "0" },
+                // …and on Diwali (Hindi).
+                if self.lang == Lang::Hi { "1" } else { "0" },
             ]
             .join("\u{1f}");
             engine.set_notification_strings(&blob);

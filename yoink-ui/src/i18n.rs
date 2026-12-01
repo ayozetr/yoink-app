@@ -282,12 +282,23 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("notif.newyear_body", Ko) => "Yoink 팀이 멋진 {year}년을 기원합니다 🎉",
         // Lunar New Year (春节) — only shown when the app is in Chinese, so the
         // Chinese text is the one that matters; the others are just fallbacks.
+        // Lunar New Year: the same date for Chinese (春节) and Korean (설날); the
+        // text is picked by the app's language.
         ("notif.lunar_title", Zh) => "新年快乐！",
+        ("notif.lunar_title", Ko) => "새해 복 많이 받으세요!",
         ("notif.lunar_title", Es) => "¡Feliz Año Nuevo Lunar!",
         ("notif.lunar_title", En) => "Happy Lunar New Year!",
         ("notif.lunar_body", Zh) => "Yoink 团队祝你新春快乐，万事如意！🎉",
+        ("notif.lunar_body", Ko) => "Yoink 팀이 즐거운 설날 보내시길 바랍니다 🎉",
         ("notif.lunar_body", Es) => "El equipo de Yoink te desea un gran Año Nuevo Lunar 🎉",
         ("notif.lunar_body", En) => "The Yoink team wishes you a great Lunar New Year 🎉",
+        // Diwali — only shown when the app is in Hindi.
+        ("notif.diwali_title", Hi) => "दिवाली की शुभकामनाएं!",
+        ("notif.diwali_title", Es) => "¡Feliz Diwali!",
+        ("notif.diwali_title", En) => "Happy Diwali!",
+        ("notif.diwali_body", Hi) => "Yoink टीम की ओर से आपको दिवाली की हार्दिक शुभकामनाएं 🎉✨",
+        ("notif.diwali_body", Es) => "El equipo de Yoink te desea un feliz Diwali 🎉✨",
+        ("notif.diwali_body", En) => "The Yoink team wishes you a happy Diwali 🎉✨",
         ("m.set.version", Es) => "Versión",
         ("m.set.version", En) => "Version",
         ("m.set.updating", Es) => "actualizando…",

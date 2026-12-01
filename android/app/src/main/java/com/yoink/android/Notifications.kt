@@ -36,20 +36,26 @@ object Notifications {
     @Volatile private var sNewYearBody = "El equipo de Yoink te desea un gran {year} 🎉"
     @Volatile private var sLunarTitle = "新年快乐！"
     @Volatile private var sLunarBody = "Yoink 团队祝你新春快乐，万事如意！🎉"
-    // Whether the app is in Chinese, so the Lunar New Year greeting also applies.
-    @Volatile var chinese = false
+    @Volatile private var sDiwaliTitle = "दिवाली की शुभकामनाएं!"
+    @Volatile private var sDiwaliBody = "Yoink टीम की ओर से आपको दिवाली की हार्दिक शुभकामनाएं 🎉✨"
+    // Whether the Lunar New Year (Chinese/Korean) and Diwali (Hindi) greetings
+    // also apply, by the app's language.
+    @Volatile var lunarApplies = false
+        private set
+    @Volatile var diwaliApplies = false
         private set
 
     // Fed by Engine.setNotificationStrings: a U+001F-joined list from the UI, in
     // the order the Rust side builds it (done, failed, update title/body, new
-    // year title/body, lunar title/body, is-Chinese flag). Persisted so a
-    // notification that fires from a cold process (the New Year alarm) still
-    // reads in the user's language, then the lunar alarm is re-evaluated.
+    // year title/body, lunar title/body, diwali title/body, lunar flag, diwali
+    // flag). Persisted so a notification that fires from a cold process (a New
+    // Year alarm) still reads in the user's language; then the culture-specific
+    // alarms are re-evaluated for the current language.
     fun setStrings(ctx: Context, blob: String) {
         parse(blob)
         ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
             .edit().putString("notif_strings", blob).apply()
-        NewYearReceiver.scheduleLunar(ctx)
+        NewYearReceiver.scheduleCultural(ctx)
     }
 
     // Restore the persisted strings into memory (App.onCreate, before any
@@ -70,7 +76,10 @@ object Notifications {
         f.getOrNull(5)?.takeIf { it.isNotEmpty() }?.let { sNewYearBody = it }
         f.getOrNull(6)?.takeIf { it.isNotEmpty() }?.let { sLunarTitle = it }
         f.getOrNull(7)?.takeIf { it.isNotEmpty() }?.let { sLunarBody = it }
-        chinese = f.getOrNull(8) == "1"
+        f.getOrNull(8)?.takeIf { it.isNotEmpty() }?.let { sDiwaliTitle = it }
+        f.getOrNull(9)?.takeIf { it.isNotEmpty() }?.let { sDiwaliBody = it }
+        lunarApplies = f.getOrNull(10) == "1"
+        diwaliApplies = f.getOrNull(11) == "1"
     }
 
     fun enabled(ctx: Context): Boolean =
@@ -164,7 +173,7 @@ object Notifications {
     // (keyed by the Gregorian year it lands in).
     fun lunarNewYear(ctx: Context) {
         loadStrings(ctx)
-        if (!chinese) return
+        if (!lunarApplies) return
         // The lunar new year (and its eve) always falls in late Jan / Feb, so the
         // Gregorian year is a stable once-a-year key either side of midnight.
         val year = Calendar.getInstance().get(Calendar.YEAR)
@@ -172,5 +181,16 @@ object Notifications {
         if (prefs.getInt("lunar_shown", 0) == year) return
         post(ctx, sLunarTitle, sLunarBody, false)
         prefs.edit().putInt("lunar_shown", year).apply()
+    }
+
+    // Diwali greeting (fired on the Diwali evening), only for a Hindi-language app.
+    fun diwali(ctx: Context) {
+        loadStrings(ctx)
+        if (!diwaliApplies) return
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val prefs = ctx.getSharedPreferences("yoink", Context.MODE_PRIVATE)
+        if (prefs.getInt("diwali_shown", 0) == year) return
+        post(ctx, sDiwaliTitle, sDiwaliBody, false)
+        prefs.edit().putInt("diwali_shown", year).apply()
     }
 }
