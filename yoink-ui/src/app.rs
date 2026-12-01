@@ -166,7 +166,9 @@ pub struct YoinkApp {
     hist_query: String,
     hist_filter: usize,
     hist_open: Option<String>,
-    hist_confirm_clear: bool,
+    /// When the history-clear trash was first tapped (two-tap confirm, like the
+    /// Cola): a second tap within a few seconds clears, else it disarms.
+    hist_clear_armed_at: Option<f64>,
     card_thumbs: std::collections::HashMap<String, egui::TextureHandle>,
     thumbs_asked: std::collections::HashSet<String>,
     /// When the queue's "clear finished" trash was first tapped: the next tap
@@ -272,7 +274,7 @@ impl Default for YoinkApp {
             hist_query: String::new(),
             hist_filter: 0,
             hist_open: None,
-            hist_confirm_clear: false,
+            hist_clear_armed_at: None,
             clear_armed_at: None,
             show_advanced: false,
             trim_start_str: String::new(),
@@ -1676,31 +1678,55 @@ impl YoinkApp {
             self.hist_filter = i;
         }
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!("{} {}", entries.len(), tl(self.lang, "hist.downloads")))
-                    .size(13.0)
-                    .color(pal.fg_dim),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.hist_confirm_clear {
-                    if ui
-                        .add(egui::Button::new(RichText::new(tl(self.lang, "action.clear")).color(pal.accent_fg)).fill(pal.err))
-                        .clicked()
-                    {
-                        engine.history_clear();
-                        self.hist_confirm_clear = false;
-                        self.hist_open = None;
+        // A compact trash icon pinned to the right empties the history; the count
+        // fills the rest and truncates, so the confirm never overlaps it (the old
+        // inline "¿Vaciar historial?" row drew on top of the count). Two-tap, like
+        // the Cola: the first tap arms (the trash turns red), a second within a few
+        // seconds clears, and it disarms on its own so a stray tap can't wipe it.
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), 30.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                if !entries.is_empty() {
+                    let now = ui.input(|i| i.time);
+                    let armed = self.hist_clear_armed_at.is_some_and(|t| now - t < 3.0);
+                    let color = if armed { pal.err } else { pal.fg_dim };
+                    let tip = tl(self.lang, if armed { "hist.clear_confirm" } else { "action.clear" });
+                    let r = ui
+                        .add(
+                            egui::Button::image(crate::icons::img("trash", 18.0, color))
+                                .frame(false)
+                                .min_size(egui::vec2(34.0, 30.0)),
+                        )
+                        .on_hover_text(tip);
+                    if r.clicked() {
+                        if armed {
+                            engine.history_clear();
+                            self.hist_clear_armed_at = None;
+                            self.hist_open = None;
+                        } else {
+                            self.hist_clear_armed_at = Some(now);
+                        }
                     }
-                    if ui.button(tl(self.lang, "action.cancel")).clicked() {
-                        self.hist_confirm_clear = false;
+                    if armed {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
                     }
-                    ui.label(RichText::new(tl(self.lang, "hist.clear_confirm")).size(13.0).color(pal.fg));
-                } else if ui.button(tl(self.lang, "action.clear")).clicked() {
-                    self.hist_confirm_clear = true;
+                    ui.add_space(6.0);
                 }
-            });
-        });
+                let avail = ui.available_width();
+                ui.allocate_ui_with_layout(
+                    egui::vec2(avail, 30.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new(format!("{} {}", entries.len(), tl(self.lang, "hist.downloads")))
+                                .size(13.0)
+                                .color(pal.fg_dim),
+                        );
+                    },
+                );
+            },
+        );
         ui.add_space(6.0);
 
         let query = self.hist_query.trim().to_lowercase();
