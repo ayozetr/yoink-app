@@ -13,4 +13,7 @@
     <!-- The dim scrim behind the share card (opaque window, so it reads as a
          dark backdrop rather than the live app behind). -->
     <color name="share_scrim">#B3000000</color>
+    <!-- Adaptive-icon background: the dark-purple end of the logo's gradient, so
+         any sliver the launcher mask leaves at the edges blends into the tile. -->
+    <color name="ic_launcher_background">#2B0B52</color>
 </resources>
