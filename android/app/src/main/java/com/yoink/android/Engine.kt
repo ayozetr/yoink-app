@@ -9,11 +9,13 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.webkit.MimeTypeMap
 import com.yausername.aria2c.Aria2c
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -474,6 +476,24 @@ object Engine {
             file.delete()
         }
         return dest
+    }
+
+    // Index a finished download in Android's MediaStore, so it shows up in the
+    // gallery and in other apps' media pickers (WhatsApp, etc.) right away. We
+    // write the file directly (MANAGE_EXTERNAL_STORAGE), which doesn't register
+    // it, so without this a fresh download stays invisible until something else
+    // scans it (the user hit this: a just-downloaded video wasn't shareable until
+    // they shared it from the history, which scans). Best-effort.
+    private fun scanMedia(f: File?) {
+        f ?: return
+        try {
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
+            MediaScannerConnection.scanFile(
+                App.appContext, arrayOf(f.absolutePath), mime?.let { arrayOf(it) }, null,
+            )
+        } catch (t: Throwable) {
+            Log.w("yoink", "media scan failed for ${f.name}", t)
+        }
     }
 
     // Called from Rust (the in-app folder browser's "Use this folder"): persist
@@ -1508,6 +1528,7 @@ object Engine {
                     Log.w("yoink", "autotag failed", t)
                 }
             }
+            scanMedia(finalFile)
             Queue.finish(queued, title)
             Notifications.downloadDone(App.appContext, title)
             History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
@@ -1695,6 +1716,7 @@ object Engine {
                 }
             }
             val title = "${track.artists} - ${track.title}"
+            scanMedia(finalFile)
             Queue.finish(queued, title)
             History.add(App.appContext, title, finalFile, sourceUrl, true, track.artists, track.coverUrl)
         } catch (e: Exception) {
