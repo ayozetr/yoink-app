@@ -1323,6 +1323,11 @@ impl YoinkApp {
                         let indeterminate = item.state == S::Processing
                             || (item.percent <= 0 && item.size.is_empty());
                         if indeterminate {
+                            // The sweep is an animation, so drive it at the
+                            // display's refresh rate while it's on screen —
+                            // otherwise the queue's 250ms poll cadence makes it
+                            // stutter at ~4 fps. Only runs while a bar is visible.
+                            ui.ctx().request_repaint();
                             // A short segment sweeping across.
                             let t = ui.input(|i| i.time) as f32;
                             let w = bar.width() * 0.3;
