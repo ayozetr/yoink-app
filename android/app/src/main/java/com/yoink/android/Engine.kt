@@ -1093,6 +1093,7 @@ object Engine {
         poToken: Boolean,
         musicFolders: Boolean,
         normalizeLufs: Int, // 0: leave the loudness as it is
+        sponsorBlock: Boolean,
     ) {
         // Everything needed to run this download again (retry, or after a
         // restart), with what its analysis said about the link.
@@ -1112,6 +1113,7 @@ object Engine {
                 .put("poToken", poToken)
                 .put("musicFolders", musicFolders)
                 .put("normalizeLufs", normalizeLufs)
+                .put("sponsorBlock", sponsorBlock)
                 .put("title", info?.title ?: "")
                 .put("uploader", info?.uploader ?: "")
                 .put("thumb", info?.thumb ?: ""),
@@ -1164,6 +1166,7 @@ object Engine {
         val poToken = spec.optBoolean("poToken")
         val musicFolders = spec.optBoolean("musicFolders")
         val normalizeLufs = spec.optInt("normalizeLufs")
+        val sponsorBlock = spec.optBoolean("sponsorBlock")
         val title0 = spec.optString("title").ifEmpty { infoCache[url]?.title.orEmpty() }
         val uploader = spec.optString("uploader").ifEmpty { infoCache[url]?.uploader.orEmpty() }
         val thumb = spec.optString("thumb").ifEmpty { infoCache[url]?.thumb.orEmpty() }
@@ -1241,6 +1244,14 @@ object Engine {
                         req.addOption("--embed-subs")
                     }
                     if (embedChapters) req.addOption("--embed-chapters")
+                }
+                // SponsorBlock (needs ffmpeg): drop the non-music parts of an
+                // audio rip, or the sponsor-type segments of a video.
+                if (sponsorBlock) {
+                    req.addOption(
+                        "--sponsorblock-remove",
+                        if (audioOnly) "music_offtopic" else "sponsor,selfpromo,interaction",
+                    )
                 }
                 Log.i(
                     "yoink",

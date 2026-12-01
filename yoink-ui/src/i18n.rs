@@ -1154,6 +1154,8 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("set.normalize", En) => "Normalize audio",
         ("set.sponsorblock", Es) => "SponsorBlock",
         ("set.sponsorblock", En) => "SponsorBlock",
+        ("m.set.sponsorblock_help", Es) => "Corta patrocinios de los vídeos y las partes sin música del audio.",
+        ("m.set.sponsorblock_help", En) => "Cuts sponsor segments from videos and non-music parts from audio.",
         ("set.lyrics", Es) => "Buscar letras",
         ("set.lyrics", En) => "Fetch lyrics",
         ("set.lyrics_lrc", Es) => "Guardar letra sincronizada (.lrc)",

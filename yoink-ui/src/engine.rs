@@ -133,6 +133,9 @@ pub struct DownloadRequest<'a> {
     /// Bring an audio download to this integrated loudness (LUFS), or `None` to
     /// leave it as it is (Android only; the desktop normalizes in its backend).
     pub normalize_lufs: Option<i32>,
+    /// Cut SponsorBlock segments (sponsors from video, non-music parts from
+    /// audio) via yt-dlp + ffmpeg (Android only).
+    pub sponsorblock: bool,
 }
 
 /// A platform's download engine, as the shared UI sees it.

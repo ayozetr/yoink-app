@@ -101,6 +101,8 @@ pub struct YoinkApp {
     pub normalize_lufs: i32,
     pub music_folders: bool,
     pub fetch_lyrics: bool,
+    /// Cut SponsorBlock segments (video sponsors / non-music audio parts).
+    pub sponsorblock: bool,
     pub check_updates: bool,
     /// Let the app post system notifications (a finished download, a new version).
     /// Android backs it with a channel + POST_NOTIFICATIONS; other platforms
@@ -217,6 +219,7 @@ impl Default for YoinkApp {
             normalize_audio: false,
             music_folders: true,
             fetch_lyrics: true,
+            sponsorblock: false,
             check_updates: true,
             notifications: true,
             notif_lang: None,
@@ -294,6 +297,7 @@ impl YoinkApp {
             b(self.po_token).to_string(),
             self.normalize_lufs.to_string(),
             b(self.notifications).to_string(),
+            b(self.sponsorblock).to_string(),
         ]
         .join("\u{1f}")
     }
@@ -355,6 +359,7 @@ impl YoinkApp {
             }
         }
         self.notifications = bool_at(15, self.notifications);
+        self.sponsorblock = bool_at(16, self.sponsorblock);
         crate::theme::apply(ctx, self.dark, self.heading_family.clone());
     }
 
@@ -941,6 +946,7 @@ impl YoinkApp {
             po_token: self.po_token,
             music_folders: self.music_folders,
             normalize_lufs: self.normalize_audio.then_some(self.normalize_lufs),
+            sponsorblock: self.sponsorblock,
         }
     }
 
@@ -1749,6 +1755,8 @@ impl YoinkApp {
             help_toggle(ui, &pal, tl(self.lang, "set.music_folders"), tl(self.lang, "m.set.music_folders_help"), &mut self.music_folders);
             card_divider(ui, &pal);
             help_toggle(ui, &pal, tl(self.lang, "set.lyrics"), tl(self.lang, "m.set.lyrics_help"), &mut self.fetch_lyrics);
+            card_divider(ui, &pal);
+            help_toggle(ui, &pal, tl(self.lang, "set.sponsorblock"), tl(self.lang, "m.set.sponsorblock_help"), &mut self.sponsorblock);
         });
 
         // yt-dlp: the platform's own copy (Android), when it reports one.

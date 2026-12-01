@@ -704,7 +704,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZI)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZIZ)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -719,6 +719,7 @@ fn trigger_download(req: &DownloadRequest) {
             JValue::Bool(req.music_folders as jboolean),
             // 0: leave the loudness as it is.
             JValue::Int(req.normalize_lufs.unwrap_or(0)),
+            JValue::Bool(req.sponsorblock as jboolean),
         ],
     );
     if res.is_err() {
