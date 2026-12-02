@@ -62,8 +62,10 @@ jobs:
           for mod in m["modules"]:
               if mod.get("name") == "yoink":
                   mod["sources"] = [
+                      # docs/ stays: yoink-ui include_str!()s DISCLAIMER.md and
+                      # DEPENDENCIES.md from it at compile time.
                       {"type": "dir", "path": "../..",
-                       "skip": [".git", "android", "backend", "docs", ".github"]},
+                       "skip": [".git", "android", "backend", ".github"]},
                       "cargo-sources.json",
                   ]
           yaml.safe_dump(m, open("ci-manifest.yml", "w"), sort_keys=False)
