@@ -39,9 +39,6 @@ add-extensions:
     no-autodownload: false
     autodelete: false
 
-cleanup-commands:
-  - mkdir -p /app/lib/ffmpeg
-
 modules:
   # yt-dlp: the pinned upstream standalone binary, exactly as the AppImage ships
   # it (a yt-dlp GUI bundling the yt-dlp binary is accepted on Flathub — cf.
@@ -50,7 +47,10 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm755 yt-dlp /app/bin/yt-dlp
-      # Expose the ffmpeg extension's binary under the name the app expects:
+      # Create the mount point for the ffmpeg-full extension, then expose its
+      # binaries under the names the app expects (the symlinks resolve at runtime,
+      # once the extension is mounted at /app/lib/ffmpeg).
+      - mkdir -p /app/lib/ffmpeg
       - ln -s /app/lib/ffmpeg/ffmpeg /app/bin/ffmpeg
       - ln -s /app/lib/ffmpeg/ffprobe /app/bin/ffprobe
     sources:

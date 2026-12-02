@@ -69,6 +69,12 @@ after this ID.
    works; PO tokens only matter for some YouTube cases). Re-adding it later means
    either the webkit baseapp or switching to the GNOME runtime.
 
+**Automated check:** `.github/workflows/flatpak.yml` already does steps 1 and 6
+on CI — it generates `cargo-sources.json`, builds the current checkout in the
+Flatpak sandbox and lints it (on demand via *Run workflow*, and whenever the
+packaging changes). Use it to prove the manifest before submitting; the steps
+below are the same thing by hand.
+
 6. **Build and validate locally:**
    ```bash
    flatpak install flathub org.freedesktop.Sdk//24.08 org.freedesktop.Platform//24.08 \
