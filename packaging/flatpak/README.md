@@ -1,13 +1,14 @@
 # Flathub packaging (work in progress)
 
-This directory holds the start of a Flatpak for the Yoink **desktop** app, aimed
-at [Flathub](https://flathub.org/) so Yoink shows up in GNOME Software and KDE
-Discover. It is **not finished and not yet built** — the machine it was drafted
-on has no `flatpak-builder`. Treat the manifest as a reviewed skeleton, not a
-working build.
+This directory holds a Flatpak for the Yoink **desktop** app, aimed at
+[Flathub](https://flathub.org/) so Yoink shows up in GNOME Software and KDE
+Discover. **It builds green on CI** (`.github/workflows/flatpak.yml` compiles the
+app offline in the Flatpak sandbox, packages it and passes AppStream validation,
+producing an installable `.flatpak` bundle artifact). What's left is the one-time
+submission to Flathub, which needs your GitHub account.
 
-- `io.github.ayozetr.yoink.metainfo.xml` — AppStream metadata (complete).
-- `io.github.ayozetr.yoink.yml` — the Flatpak manifest (draft; has `TODO`s).
+- `io.github.ayozetr.yoink.metainfo.xml` — AppStream metadata.
+- `io.github.ayozetr.yoink.yml` — the Flatpak manifest.
 
 ## Is Flathub even viable for Yoink?
 
@@ -87,10 +88,13 @@ below are the same thing by hand.
    The sandbox is the real test: confirm downloads land in `~/Downloads`, ffmpeg
    merging works, and the tray icon appears.
 
-7. **Submit.** Open a PR against `github.com/flathub/flathub` (a new branch named
-   `io.github.ayozetr.yoink`) with the manifest, metainfo and `cargo-sources.json`.
-   A bot builds it; once it passes and a reviewer approves, Flathub creates a
-   dedicated `flathub/io.github.ayozetr.yoink` repo that you maintain.
+7. **Submit.** First point the manifest's `git` source `tag` at a real release
+   that contains this `packaging/` dir and the metainfo (the first one cut after
+   Flatpak support landed — **not** v5.2.0), and generate `cargo-sources.json` at
+   that same tag. Then open a PR against `github.com/flathub/flathub` (a new branch
+   named `io.github.ayozetr.yoink`) with the manifest, metainfo and
+   `cargo-sources.json`. A bot builds it; once it passes and a reviewer approves,
+   Flathub creates a dedicated `flathub/io.github.ayozetr.yoink` repo you maintain.
 
 ## Sandbox permissions (why each one)
 

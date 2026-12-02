@@ -101,10 +101,15 @@ modules:
       - sed -i 's/^Icon=.*/Icon=io.github.ayozetr.yoink/'
         /app/share/applications/io.github.ayozetr.yoink.desktop
     sources:
+      # For submission: a tag that CONTAINS this packaging/ dir and the metainfo
+      # the build installs — i.e. the first release cut after Flatpak support
+      # landed, NOT v5.2.0. Bump per release. (CI validates the build with a `dir`
+      # source instead, since packaging/ only exists on main; see the workflow.)
       - type: git
         url: https://github.com/ayozetr/yoink-app.git
-        tag: v5.2.0                         # TODO: bump per release
-      # TODO: generate with flatpak-cargo-generator over every workspace
-      #       Cargo.lock and add the resulting file(s) here, so `cargo --offline`
-      #       works with no network in the build sandbox. See README.md.
+        tag: v5.2.0
+      # Generated with flatpak-cargo-generator from desktop/Cargo.lock +
+      # backend-rs/Cargo.lock (merged), so `cargo --offline` works in the sandbox.
+      # .github/workflows/flatpak.yml does this automatically; for a manual build
+      # or the submission, generate it at the tag above. See README.md step 1.
       - cargo-sources.json
