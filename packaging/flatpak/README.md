@@ -37,18 +37,22 @@ after this ID.
 
 ## What's left to finish
 
-1. **Offline cargo sources.** Flathub builds have no network, so every crate must
-   be vendored. Install the generator and run it over each workspace lockfile:
+1. **Offline cargo sources** — do this **on the build machine, right before
+   building**, not in advance: the file is large (10k+ lines) and tied to the
+   exact lockfiles, so a committed copy goes stale every release. There is no
+   cargo workspace, so feed it **both** lockfiles the build uses:
    ```bash
    pip install aiohttp toml      # its deps
    # from https://github.com/flatpak/flatpak-builder-tools (cargo/)
-   python flatpak-cargo-generator.py desktop/Cargo.lock -o cargo-sources.json
+   python flatpak-cargo-generator.py desktop/Cargo.lock backend-rs/Cargo.lock \
+     -o packaging/flatpak/cargo-sources.json
    ```
-   `desktop/Cargo.lock` already resolves the whole workspace (~6,450 lines), so
-   one file should cover the desktop + backend build. Drop it beside the manifest.
+   (If that version of the generator takes only one lockfile, run it twice and
+   merge the two JSON arrays, de-duplicating by `dest`+`url`.)
 
-2. **Pin yt-dlp.** Put the same yt-dlp version the release bundles (see `scripts/`)
-   and its `sha256` into the `yt-dlp` module's source.
+2. **Pin yt-dlp — done.** The `yt-dlp` module is pinned to `yt-dlp_linux`
+   2026.10.26 (matching `scripts/ytdlp-version.txt`) with its sha256. Re-pin both
+   together whenever the release bumps yt-dlp.
 
 3. **Self-updater — already handled.** `api::running_in_flatpak()` (a `FLATPAK_ID`
    check) makes the update check and in-place self-update inert inside Flatpak,
