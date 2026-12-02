@@ -7,6 +7,13 @@ android {
     namespace = "com.yoink.android"
     compileSdk = 35
 
+    // F-Droid / IzzyOnDroid require the AGP "dependencies metadata" block (a
+    // signed blob Google adds to the APK) to be absent, for reproducibility.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     defaultConfig {
         applicationId = "com.yoink.android"
         minSdk = 24
