@@ -100,6 +100,19 @@ object Engine {
         }
     }
 
+    // Called from Rust when the UI's overlay state changes ("1" an overlay is
+    // open — terms/licenses, folder browser, tag panel, onboarding past step 1 —
+    // "0" none), so MainActivity's Back button knows whether to close it.
+    @JvmStatic
+    fun setOverlay(flag: String) {
+        App.hasOverlay = flag == "1"
+    }
+
+    // Tell the Rust UI the hardware Back button was pressed (close the top-most
+    // overlay). Only called while App.hasOverlay is true.
+    @JvmStatic
+    external fun nativeBack()
+
     // Hands the Rust UI a finished metadata lookup. On failure ok=false and
     // title carries the error message (see requestInfo).
     @JvmStatic

@@ -112,6 +112,13 @@ class App : Application() {
         @Volatile
         var inForeground = false
 
+        // Whether the native UI currently has a full-screen overlay open (terms/
+        // licenses, folder browser, tag panel, onboarding past its first step).
+        // Kept current by Engine.setOverlay; MainActivity's Back button reads it to
+        // decide between closing the overlay and leaving the app.
+        @Volatile
+        var hasOverlay = false
+
         // Whether to auto-detect a copied link on resume (opt-in). Persisted in
         // SharedPreferences ("clipboard_detect"), restored above, kept in sync by
         // Engine.setClipboardDetect.

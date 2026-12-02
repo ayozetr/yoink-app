@@ -253,6 +253,18 @@ pub trait DownloadEngine {
     fn onboard_storage(&self) {}
     fn onboard_done(&self) {}
 
+    /// Tell the platform whether the UI currently has a full-screen overlay open
+    /// (terms/licenses, the folder browser, the tag panel, onboarding past its
+    /// first step). On Android this lets the hardware Back button close the
+    /// overlay instead of leaving the app. Called only when the state changes.
+    fn set_overlay(&self, _open: bool) {}
+    /// Consume a pending "go back" request from the platform's Back button, read
+    /// once per frame. When true, the UI closes its top-most overlay. Default:
+    /// never (platforms without a Back button).
+    fn take_back(&self) -> bool {
+        false
+    }
+
     /// A short status for the in-app update check, shown on the Settings update
     /// row: "checking" while a check runs, "uptodate" when none was found, or
     /// "available" when a newer one was. Empty before any check. Default: empty.

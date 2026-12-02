@@ -28,6 +28,18 @@ class MainActivity : NativeActivity() {
         super.onCreate(savedInstanceState)
         current = java.lang.ref.WeakReference(this)
         applyBars()
+        // Hardware/gesture Back (Android 13+): a NativeActivity's native input
+        // layer swallows the legacy back key before onBackPressed runs, so route
+        // Back through the back-invoked dispatcher instead. With an overlay open
+        // (terms/licenses, folder browser, tag panel, onboarding past step 1),
+        // close it; otherwise leave the app.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            ) {
+                if (App.hasOverlay) Engine.nativeBack() else finish()
+            }
+        }
         // Only prompt for permissions automatically once the first-launch
         // onboarding is done — before that, the onboarding flow asks for them
         // (with context) when the user taps its buttons.
@@ -115,6 +127,19 @@ class MainActivity : NativeActivity() {
     override fun onPause() {
         super.onPause()
         App.inForeground = false
+    }
+
+    // Hardware Back: when the native UI has an overlay open (terms/licenses, the
+    // folder browser, the tag panel, onboarding past its first step), close it
+    // instead of leaving the app; otherwise fall back to the default (exit).
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (App.hasOverlay) {
+            Engine.nativeBack()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
     }
 
     // Match the status / navigation bar icons to the app's theme: dark icons on

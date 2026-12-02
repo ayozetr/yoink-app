@@ -77,6 +77,9 @@ static UPDATE_STATUS: Mutex<Option<String>> = Mutex::new(None);
 /// Set when the user taps the "new version" notification, so the UI jumps to the
 /// in-app update (the Inicio banner). Read once by the UI.
 static SHOW_UPDATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set by the hardware Back button (via `nativeBack`) when an overlay is open;
+/// the UI reads it once to close its top-most overlay.
+static BACK_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Live-search results pushed from Kotlin as a JSON array of {title,url,subtitle},
 /// read once by the UI. `None` when no fresh results are pending.
 static SEARCH_RESULTS: Mutex<Option<String>> = Mutex::new(None);
@@ -222,6 +225,12 @@ impl DownloadEngine for JniEngine {
     }
     fn onboard_done(&self) {
         call_engine_string("", "onboardDone");
+    }
+    fn set_overlay(&self, open: bool) {
+        call_engine_string(if open { "1" } else { "0" }, "setOverlay");
+    }
+    fn take_back(&self) -> bool {
+        BACK_PENDING.swap(false, std::sync::atomic::Ordering::Relaxed)
     }
     fn set_notification_strings(&self, blob: &str) {
         call_engine_string(blob, "setNotificationStrings");
@@ -1280,6 +1289,19 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeShowUpdate<'l>(
     _class: JClass<'l>,
 ) {
     SHOW_UPDATE.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin when the hardware Back button is pressed while an overlay
+/// is open: ask the UI to close its top-most overlay on the next frame.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeBack<'l>(
+    _env: JNIEnv<'l>,
+    _class: JClass<'l>,
+) {
+    BACK_PENDING.store(true, std::sync::atomic::Ordering::Relaxed);
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
     }

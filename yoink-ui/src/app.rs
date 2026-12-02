@@ -210,6 +210,9 @@ pub struct YoinkApp {
     trim_end_str: String,
     /// The theme the engine was last told about (`theme_changed`).
     told_dark: Option<bool>,
+    /// Whether the engine was last told an overlay is open (`set_overlay`), so the
+    /// hardware Back button can route to closing it (Android).
+    told_overlay: Option<bool>,
     /// When "Add to queue" was last tapped, for its brief confirmation.
     added_at: Option<f64>,
     /// The last query handed to the engine, and the time a pending query was last
@@ -311,6 +314,7 @@ impl Default for YoinkApp {
             card_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
             told_dark: None,
+            told_overlay: None,
             added_at: None,
             last_searched: String::new(),
             search_at: None,
@@ -574,6 +578,32 @@ impl YoinkApp {
         let pad_bottom = insets.bottom.max(self.safe_bottom);
 
         let side_gutter = GUTTER + insets.left;
+
+        // Hardware Back (Android): close the top-most overlay instead of leaving
+        // the app. The platform only routes Back here while an overlay is open
+        // (set_overlay below keeps it informed).
+        if engine.take_back() {
+            if self.browse.is_some() {
+                self.browse = None;
+            } else if self.tag_panel.is_some() {
+                self.tag_panel = None;
+            } else if self.legal.is_some() {
+                self.legal = None;
+            } else if let Some(s) = self.onboarding {
+                if s > 0 {
+                    self.onboarding = Some(s - 1);
+                }
+            }
+            ui.ctx().request_repaint();
+        }
+        let has_overlay = self.legal.is_some()
+            || self.browse.is_some()
+            || self.tag_panel.is_some()
+            || self.onboarding.is_some_and(|s| s > 0);
+        if self.told_overlay != Some(has_overlay) {
+            self.told_overlay = Some(has_overlay);
+            engine.set_overlay(has_overlay);
+        }
 
         // First launch: the welcome + permissions flow takes over the whole screen
         // (no tabs, no nav) until the user finishes it.
@@ -2318,6 +2348,7 @@ impl YoinkApp {
                                     "YouTube", "Spotify", "TikTok", "Apple Music", "Instagram",
                                     "SoundCloud", "Vimeo", "TIDAL", "X", "Deezer", "Dailymotion",
                                     "YouTube Music", "Facebook", "Amazon Music", "Bluesky", "Threads",
+                                    "Reddit",
                                 ],
                             );
                         }

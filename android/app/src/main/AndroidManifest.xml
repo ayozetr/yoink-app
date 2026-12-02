@@ -25,6 +25,7 @@
         android:hasCode="true"
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false">
 
         <!-- egui runs in a NativeActivity; MainActivity is a thin subclass that
