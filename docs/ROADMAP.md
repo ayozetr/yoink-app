@@ -3,9 +3,10 @@
 Yoink is a local, high-fidelity media downloader built on yt-dlp with a bundled
 ffmpeg. This document records what each release delivered and what is planned.
 
-The latest published release is **4.4.0** (all 1.x–4.4.0 releases are the
-React + Tauri / Python app). The project is currently being rebuilt as a native
-Rust application — see **Unreleased** below.
+The latest published release is **5.2.0**. Releases 1.x–4.4.0 are the original
+React + Tauri / Python app; **5.0.0 onward** are the native-Rust rewrite (an egui
+desktop over a Rust `yoink-core` backend), and **5.2.0** adds a native **Android**
+app.
 
 Per-feature detail for each release is in the
 [GitHub releases](https://github.com/ayozetr/yoink-app/releases); this file is
@@ -13,40 +14,37 @@ the summary.
 
 ## Unreleased
 
-A ground-up rewrite to a self-contained native-Rust stack, replacing the
-React + Tauri desktop shell and the Python/FastAPI backend:
+Changes on `main` not yet in a tagged release:
 
-- **Desktop app** — rebuilt in native Rust + egui (`desktop/`). Owns its window
-  chrome, spawns and supervises the backend, and ships as a WebKit-free AppImage
-  (far smaller than the Tauri bundle).
-- **Backend** — ported from Python/FastAPI to native Rust (`yoink-core`, axum).
-  No Python runtime; it shells out to the bundled yt-dlp and a custom minimal
-  ffmpeg (~33 MB vs ~336 MB).
-
-Full feature parity with 4.4.0, plus:
-
-- Live type-to-search with a loading indicator and stale-result protection.
-- Queue: per-item format overrides, drag-to-reorder, and resolved content titles
-  instead of raw links.
-- An interactive audio tag panel (review the catalogue match, edit fields, embed
-  cover and lyrics) after a manual download, and per-row history actions (play,
-  open folder, redownload, retag).
-- Accurate download-size estimates; optional rounded window corners (squared when
-  maximized); clear-history and clear-logs actions.
-- Trimming reworked to clip the finished local file (the bundled ffmpeg has no
-  working TLS, so it cannot fetch ranges itself).
-- An expanded unit-test suite and an end-to-end smoke test.
-- Cross-platform packaging: a signed Linux AppImage and a signed Windows NSIS
-  installer, both built on CI, with native rounded window corners (DWM) and an
-  embedded icon on Windows.
-- A one-time migration path for existing users: each asset is signed with the
-  same minisign key the Tauri app used, so the legacy updater accepts it and
-  updates in place (AppImage on Linux, installer on Windows).
-
-**Before it replaces the published app:** a test release to validate the real
-legacy→egui update end to end on both platforms.
+- **Real quality options** — the quality picker now lists the resolutions the
+  content actually offers (read from the source's formats) instead of a fixed
+  tier list, on both desktop and Android, so e.g. a TikTok clip no longer offers
+  4K.
+- Dependency bumps (Dependabot) and CI/packaging tidy-ups.
 
 ## Released
+
+### 5.x — the native rewrite
+
+- **5.2.0** (2026-12-02) — **Yoink comes to Android.** A native Android app that
+  reuses the egui UI (shared `yoink-ui` crate) over
+  [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android) through
+  JNI, with the full downloader (video/audio formats, music import + auto-tag,
+  playlists, queue, SponsorBlock, trimming, 14 languages, onboarding) and a
+  **sideloaded, self-updating signed APK** distributed via GitHub releases,
+  Obtainium and IzzyOnDroid. The Linux AppImage also stopped bundling `libwayland`
+  (so it starts on rolling distros under Wayland) and is now smoke-tested on five
+  distributions in CI.
+- **5.1.1** (2026-11-29) — The AppImage bundles `libxkbcommon-x11`, so it starts on
+  minimal Linux systems that didn't already have it.
+- **5.1.0** (2026-11-28) — Reliability: downloads resume where they left off, the
+  app recovers on its own if the backend dies, and the pipeline is hardened.
+- **5.0.0** (2026-11-27) — **The native rewrite.** The React + Tauri shell and the
+  Python/FastAPI backend are replaced by a native Rust core (`yoink-core`, axum)
+  and an egui interface — no WebKit, no Python runtime, a custom minimal ffmpeg
+  (~33 MB vs ~336 MB). Full parity with 4.4.0 in a smaller, faster, self-contained
+  app, signed with the same minisign key so the legacy app updates straight into
+  it.
 
 ### 4.x
 
@@ -136,8 +134,7 @@ legacy→egui update end to end on both platforms.
 
 ## Planned
 
-Not committed to a release; picked up as capacity allows. Desktop (Linux and
-Windows) is the focus.
+Not committed to a release; picked up as capacity allows.
 
 - **VR studio list as versioned data** — move the hardcoded studio list out of
   source into data.
@@ -146,14 +143,14 @@ Windows) is the focus.
   and a download archive.
 - **macOS build** — `yoink-core` and the ffmpeg build port cleanly; needs a Mac to
   build, sign and notarize. Would unblock re-adding Safari to the cookie sources.
-- **Android release** — the native Android app is **built and feature-complete**:
-  it reuses the shared `yoink-ui` egui UI over
-  [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android)
-  (yt-dlp + Python + ffmpeg) through JNI, with a thin Kotlin shell and no backend
-  process (it does not use `yoink-core`; see
-  [`android/README.md`](../android/README.md)). What's left to ship it: wiring the
-  signed release pipeline (the keystore secrets) and the store listings — a
-  self-updating sideloaded APK, Obtainium, and IzzyOnDroid (F-Droid-compatible).
+- **Flathub (Linux)** — a Flatpak of the desktop app for the Linux software
+  centres (GNOME Software / KDE Discover). Needs a manifest that builds from
+  source and bundles yt-dlp + ffmpeg, with the in-app updater disabled (Flatpak
+  manages updates through Flathub) and the right sandbox permissions (downloads
+  folder, tray).
+- **Wider Android reach** — the official F-Droid repo (harder than IzzyOnDroid: it
+  builds from source and would flag the bundled yt-dlp/Python/ffmpeg binaries),
+  once the IzzyOnDroid listing is settled.
 - **Windows on ARM64 (native)** — the x64 build already runs on Snapdragon Win11
   via emulation; a native `aarch64-pc-windows-msvc` build is feasible and mostly
   needs an ARM64 runner and a `latest.json` entry.
