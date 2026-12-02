@@ -18,6 +18,16 @@ of updating yt-dlp per app release matches how those apps work on Flathub, so it
 fits. This is the same "bundled binaries" question as F-Droid, but Flathub is far
 more permissive about it than the official F-Droid repo.
 
+## Coexistence with the AppImage
+
+The Flatpak is a **separate distribution channel**, not a replacement: AppImage
+(and Windows) users carry on exactly as before. Nothing in the Flatpak touches
+their build. The only app-side concession Flathub needs — not self-updating — is
+done at **runtime** by detecting the sandbox (`api::running_in_flatpak()`, a
+`FLATPAK_ID` check), so the very same binary keeps its full updater outside
+Flatpak and goes quiet inside it. Users simply pick whichever package they
+prefer.
+
 ## App ID
 
 `io.github.ayozetr.yoink`. Ownership is verified on flathub.org by signing in
@@ -40,16 +50,15 @@ after this ID.
 2. **Pin yt-dlp.** Put the same yt-dlp version the release bundles (see `scripts/`)
    and its `sha256` into the `yt-dlp` module's source.
 
-3. **Disable the self-updater.** On Flathub the app must not check for or install
-   its own updates. There is no switch for this yet — add one (a `self-update`
-   cargo feature that compiles out the check/banner in `desktop/src/api.rs`, or an
-   env var like `YOINK_NO_UPDATE_CHECK` read at startup) and set it in the
-   manifest's `finish-args`.
+3. **Self-updater — already handled.** `api::running_in_flatpak()` (a `FLATPAK_ID`
+   check) makes the update check and in-place self-update inert inside Flatpak,
+   with zero change to the AppImage/Windows builds. The manual "check" in About
+   just reports up to date. Nothing to do here.
 
-4. **Icon + .desktop.** Install `desktop/packaging/yoink.desktop` renamed to
-   `io.github.ayozetr.yoink.desktop` and the icon under
-   `share/icons/hicolor/.../apps/io.github.ayozetr.yoink.png`. A sized PNG set or
-   an SVG reads better in the software centres than the single raster we ship now.
+4. **Icon + .desktop — wired in the manifest.** It installs `yoink.desktop`
+   renamed to the app-id and `icon.png` at 512×512. Optional polish: ship a sized
+   PNG set or an SVG, which reads better in the software centres than one 512²
+   raster.
 
 5. **PO-token minter.** `desktop-minter` needs a WebView (webkit2gtk) that the
    freedesktop runtime doesn't provide, so v1 is built without it (the app still

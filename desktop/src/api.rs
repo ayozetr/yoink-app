@@ -774,10 +774,24 @@ const UPDATE_PLATFORM: &str = "windows-x86_64";
 #[cfg(not(target_os = "windows"))]
 const UPDATE_PLATFORM: &str = "linux-x86_64";
 
+/// True when running inside a Flatpak sandbox. On Flathub, Flatpak manages
+/// updates, so the in-app update check and self-update must stay inert. Flatpak
+/// always sets `FLATPAK_ID`; the AppImage and Windows builds never do, so their
+/// behaviour is completely unchanged — the two distributions coexist.
+pub fn running_in_flatpak() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some()
+}
+
 /// Check for a newer release via the same `latest.json` manifest the legacy
 /// updater uses, so one release (one signature) serves both apps. We pull the
 /// platform's download URL and its minisign signature from it.
 async fn check_update(tx: std::sync::mpsc::Sender<Evt>, ctx: egui::Context) {
+    // On Flathub the app is updated through Flatpak — never reach out to GitHub
+    // or try to replace the binary in place.
+    if running_in_flatpak() {
+        emit(&tx, &ctx, Evt::UpToDate);
+        return;
+    }
     let res = reqwest::Client::new()
         .get("https://github.com/ayozetr/yoink-app/releases/latest/download/latest.json")
         .header("User-Agent", "yoink-desktop")

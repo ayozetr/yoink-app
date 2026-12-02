@@ -615,7 +615,9 @@ impl App {
                     // user's preference (honouring the "check for updates" setting).
                     if !self.startup_update_checked {
                         self.startup_update_checked = true;
-                        if s.check_updates {
+                        // Not under Flatpak: there, Flatpak owns updates (see
+                        // api::running_in_flatpak) and the AppImage is unaffected.
+                        if s.check_updates && !crate::api::running_in_flatpak() {
                             self.backend.send(Cmd::CheckUpdate);
                         }
                     }

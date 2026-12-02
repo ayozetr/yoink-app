@@ -26,10 +26,9 @@ finish-args:
   # yt-dlp/ffmpeg discovery and the yoink:// scheme handler:
   - --env=YOINK_YTDLP=/app/bin/yt-dlp
   - --env=YOINK_FFMPEG=/app/bin/ffmpeg
-  # TODO: the in-app updater must be inert on Flathub (Flathub manages updates).
-  #       There is no build flag for this yet — add one (a `self-update` cargo
-  #       feature, or a YOINK_NO_UPDATE_CHECK env read in desktop/src/api.rs) and
-  #       set it here. See README.md § "Disable the self-updater".
+  # The in-app updater is already inert here: it detects the Flatpak sandbox
+  # (FLATPAK_ID) at runtime and skips the check and self-update, so Flatpak owns
+  # updates and the AppImage/Windows builds are untouched. Nothing to set.
 
 # ffmpeg comes from the freedesktop extension rather than a bundled binary.
 add-extensions:
@@ -78,10 +77,14 @@ modules:
       - install -Dm755 backend-rs/target/release/yoink-core /app/bin/yoink-core
       - install -Dm644 packaging/flatpak/io.github.ayozetr.yoink.metainfo.xml
         /app/share/metainfo/io.github.ayozetr.yoink.metainfo.xml
-      # TODO: install the .desktop renamed to the app-id, and the icon as
-      #       /app/share/icons/hicolor/<size>/apps/io.github.ayozetr.yoink.png
-      #       (the current desktop/assets icon is a single raster — a sized set
-      #       or an SVG is better for the software centres).
+      # Icon (512×512 raster; a sized set or SVG would read better, see README):
+      - install -Dm644 desktop/assets/icon.png
+        /app/share/icons/hicolor/512x512/apps/io.github.ayozetr.yoink.png
+      # Desktop entry under the app-id, with Icon pointing at it:
+      - install -Dm644 desktop/packaging/yoink.desktop
+        /app/share/applications/io.github.ayozetr.yoink.desktop
+      - sed -i 's/^Icon=.*/Icon=io.github.ayozetr.yoink/'
+        /app/share/applications/io.github.ayozetr.yoink.desktop
     sources:
       - type: git
         url: https://github.com/ayozetr/yoink-app.git
