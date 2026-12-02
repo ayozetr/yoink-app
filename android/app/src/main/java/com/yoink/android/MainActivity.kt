@@ -40,15 +40,14 @@ class MainActivity : NativeActivity() {
                 if (App.hasOverlay) Engine.nativeBack() else finish()
             }
         }
-        // Only prompt for permissions automatically once the first-launch
-        // onboarding is done — before that, the onboarding flow asks for them
-        // (with context) when the user taps its buttons.
+        // Once the first-launch onboarding is done, make sure storage access is
+        // in place (downloads land in Download/Yoink and fail without it; the
+        // call is a no-op when it's already granted). Notifications are NOT
+        // re-requested here: the onboarding asks once, and after that the user
+        // controls them in Ajustes — nagging on every launch would be annoying.
         val onbDone = getSharedPreferences("yoink", MODE_PRIVATE).getBoolean("onboarding_done", false)
         if (onbDone) {
             ensureStoragePermission()
-            // Ask for notification permission (Android 13+), even if the
-            // download/update toggle is off: the seasonal greetings need it too.
-            requestNotificationPermission()
         }
         // A share that cold-starts the app: the native UI isn't up yet, so the
         // URL is stashed on the Rust side and the first frame picks it up.
