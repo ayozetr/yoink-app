@@ -125,6 +125,7 @@ object Engine {
         hasSubs: Boolean,
         hasChapters: Boolean,
         hasLossless: Boolean,
+        heights: String,
     )
 
     // Hands the Rust UI a decoded thumbnail: width×height row-major RGBA8 bytes.
@@ -1262,6 +1263,19 @@ object Engine {
                             ext == "flac" || ext == "wav" || aext == "flac" || aext == "wav"
                     }
                 } ?: false
+                // The distinct video heights the source actually offers (tallest
+                // first), so the quality picker lists real options, not fixed tiers.
+                val heights = if (playlist) {
+                    ""
+                } else {
+                    j.optJSONArray("formats")?.let { fmts ->
+                        (0 until fmts.length())
+                            .mapNotNull { fmts.optJSONObject(it)?.optInt("height", 0)?.takeIf { h -> h > 0 } }
+                            .distinct()
+                            .sortedDescending()
+                            .joinToString(",")
+                    } ?: ""
+                }
                 val thumb = j.optString("thumbnail").takeIf { it.startsWith("http") }
                     ?: j.optJSONArray("thumbnails")?.let { t ->
                         (t.length() - 1 downTo 0).firstNotNullOfOrNull {
@@ -1278,6 +1292,7 @@ object Engine {
                     hasSubs,
                     hasChapters,
                     hasLossless,
+                    heights,
                 )
                 pushThumbnail(thumb)
             } catch (e: Exception) {
@@ -1296,9 +1311,10 @@ object Engine {
         hasSubs: Boolean = false,
         hasChapters: Boolean = false,
         hasLossless: Boolean = false,
+        heights: String = "",
     ) {
         try {
-            nativeInfo(ok, title, uploader, dur, thumb, hasSubs, hasChapters, hasLossless)
+            nativeInfo(ok, title, uploader, dur, thumb, hasSubs, hasChapters, hasLossless, heights)
         } catch (t: Throwable) {
             Log.e("yoink", "nativeInfo failed", t)
         }

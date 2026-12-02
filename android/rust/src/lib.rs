@@ -508,12 +508,19 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
     has_subs: jboolean,
     has_chapters: jboolean,
     has_lossless: jboolean,
+    heights: JString<'l>,
 ) {
     let title: String = env.get_string(&title).map(Into::into).unwrap_or_default();
     let uploader: String = env
         .get_string(&uploader)
         .map(Into::into)
         .unwrap_or_default();
+    // Comma-separated distinct video heights ("1080,720,480"), for the quality picker.
+    let heights: String = env.get_string(&heights).map(Into::into).unwrap_or_default();
+    let video_heights: Vec<u32> = heights
+        .split(',')
+        .filter_map(|s| s.trim().parse().ok())
+        .collect();
     let result = if ok != 0 {
         Ok(VideoInfo {
             title: plain_letters(&title),
@@ -522,6 +529,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
             has_subs: has_subs != 0,
             has_chapters: has_chapters != 0,
             source_lossless: has_lossless != 0,
+            video_heights,
         })
     } else {
         Err(title)

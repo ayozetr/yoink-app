@@ -1050,25 +1050,35 @@ impl YoinkApp {
                         &["mp4", "mkv", "webm"],
                         true,
                     );
-                    // The "best" option is localized; the resolution labels are
-                    // universal. Normalize a stored/default non-resolution value
-                    // (it never starts with a digit) to the current language's
-                    // label, so a saved "Mejor" shows translated in English.
+                    // Quality options follow the content's REAL available heights
+                    // (so e.g. a TikTok clip never offers 4K); before/without an
+                    // analysis they fall back to the common tiers. "Best" (localized)
+                    // sits last; the resolution labels are universal.
                     let qbest = tl(self.lang, "quality.best");
-                    if !self
-                        .video_quality
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_ascii_digit())
-                    {
+                    let mut heights: Vec<u32> = self
+                        .info
+                        .as_ref()
+                        .map(|i| i.video_heights.clone())
+                        .unwrap_or_default();
+                    if heights.is_empty() {
+                        heights = vec![2160, 1440, 1080, 720, 480];
+                    }
+                    heights.sort_unstable_by(|a, b| b.cmp(a));
+                    heights.dedup();
+                    let mut qlabels: Vec<String> = heights.iter().map(|h| quality_label(*h)).collect();
+                    qlabels.push(qbest.to_string());
+                    // Keep the selection valid for this content (a saved "1080p HD"
+                    // or an untranslated "Mejor" resets to the current "Best").
+                    if !qlabels.iter().any(|o| o == &self.video_quality) {
                         self.video_quality = qbest.to_string();
                     }
+                    let qopts: Vec<&str> = qlabels.iter().map(String::as_str).collect();
                     combo_row(
                         ui,
                         tl(self.lang, "field.quality"),
                         "q",
                         &mut self.video_quality,
-                        &["2160p 4K", "1440p 2K", "1080p HD", "720p", "480p", qbest],
+                        &qopts,
                         false,
                     );
                     // Codec: H.264 by default (plays everywhere); the rest trade
@@ -3426,6 +3436,18 @@ fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
 
 /// A label on the left and a dropdown pushed to the right. `upper` shows the
 /// options in capitals (file formats: MP4, FLAC…); the stored value is unchanged.
+/// A video height as a quality label: the common tiers get a "4K"/"2K"/"HD"
+/// suffix, any other (e.g. a 576p TikTok clip) is just "<h>p". The leading digits
+/// are what the download parses back into a `[height<=…]` selector.
+fn quality_label(h: u32) -> String {
+    match h {
+        2160 => "2160p 4K".to_string(),
+        1440 => "1440p 2K".to_string(),
+        1080 => "1080p HD".to_string(),
+        _ => format!("{h}p"),
+    }
+}
+
 fn combo_row(
     ui: &mut egui::Ui,
     label: &str,

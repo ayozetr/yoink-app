@@ -3415,13 +3415,26 @@ impl App {
             let kind = self.kind.clone();
             adv_row(ui, p, tl(lang, "adv.format"), |ui| {
                 if kind == "video" {
-                    combo_bare(
-                        ui,
-                        lang,
-                        "aq",
-                        &mut self.quality,
-                        &["best", "2160", "1440", "1080", "720", "480"],
-                    );
+                    // Qualities follow the analyzed video's real heights (so a
+                    // TikTok clip never offers 4K); fall back to the common tiers
+                    // when nothing is analyzed yet.
+                    let qvals: Vec<String> = match &self.preview {
+                        Preview::Video(v) => v.heights(),
+                        _ => Vec::new(),
+                    }
+                    .iter()
+                    .map(u32::to_string)
+                    .collect();
+                    let mut qopts: Vec<&str> = vec!["best"];
+                    if qvals.is_empty() {
+                        qopts.extend_from_slice(&["2160", "1440", "1080", "720", "480"]);
+                    } else {
+                        qopts.extend(qvals.iter().map(String::as_str));
+                    }
+                    if !qopts.contains(&self.quality.as_str()) {
+                        self.quality = "best".to_string();
+                    }
+                    combo_bare(ui, lang, "aq", &mut self.quality, &qopts);
                     combo_bare(
                         ui,
                         lang,
@@ -5672,6 +5685,11 @@ fn opt_label(lang: Lang, v: &str) -> String {
         "av1" => "AV1".to_string(),
         "2160" | "1440" | "1080" | "720" | "480" | "360" => format!("{v}p"),
         "320" | "256" | "192" | "128" => format!("{v} kbps"),
+        // A non-standard video height (e.g. a 576p/1024p social clip) — bitrates
+        // are all ≤ 320 and matched above, so a bare number ≥ 360 is a height.
+        d if d.bytes().all(|b| b.is_ascii_digit()) && d.parse::<u32>().is_ok_and(|n| n >= 360) => {
+            format!("{d}p")
+        }
         _ => v.to_string(),
     }
 }

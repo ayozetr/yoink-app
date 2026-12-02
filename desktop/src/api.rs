@@ -470,6 +470,16 @@ impl VideoLite {
             .max()
     }
 
+    /// The distinct video heights the source offers, tallest first (e.g. `[1080,
+    /// 720, 480]`), so a quality picker lists only what's actually available
+    /// instead of fixed tiers.
+    pub fn heights(&self) -> Vec<u32> {
+        let mut hs: Vec<u32> = self.formats.iter().filter_map(FmtLite::height).collect();
+        hs.sort_unstable_by(|a, b| b.cmp(a));
+        hs.dedup();
+        hs
+    }
+
     /// Best audio-only format size (what gets merged into a video, or downloaded
     /// on its own for an audio job).
     fn best_audio_filesize(&self) -> Option<i64> {

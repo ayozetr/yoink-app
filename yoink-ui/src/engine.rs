@@ -123,6 +123,10 @@ pub struct VideoInfo {
     /// The source offers a lossless audio stream (FLAC/ALAC/PCM). When false, the
     /// advanced options warn that FLAC/WAV would just upscale a lossy source.
     pub source_lossless: bool,
+    /// The distinct video heights the source actually offers (e.g. `[1080, 720,
+    /// 480]`), so the quality picker lists real options instead of fixed tiers.
+    /// Empty when unknown (the picker then falls back to the common tiers).
+    pub video_heights: Vec<u32>,
 }
 
 /// What the user chose on Inicio, handed to the engine so the download actually
