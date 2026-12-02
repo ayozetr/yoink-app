@@ -1034,12 +1034,20 @@ impl YoinkApp {
                         &["mp4", "mkv", "webm"],
                         true,
                     );
+                    // The "best" option is localized; the resolution labels are
+                    // universal. Normalize a stored/default non-resolution value
+                    // (it never starts with a digit) to the current language's
+                    // label, so a saved "Mejor" shows translated in English.
+                    let qbest = tl(self.lang, "quality.best");
+                    if !self.video_quality.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                        self.video_quality = qbest.to_string();
+                    }
                     combo_row(
                         ui,
                         tl(self.lang, "field.quality"),
                         "q",
                         &mut self.video_quality,
-                        &["2160p 4K", "1440p 2K", "1080p HD", "720p", "480p", "Mejor"],
+                        &["2160p 4K", "1440p 2K", "1080p HD", "720p", "480p", qbest],
                         false,
                     );
                     // Codec: H.264 by default (plays everywhere); the rest trade
@@ -1441,13 +1449,18 @@ impl YoinkApp {
                             };
                             ui.label(RichText::new(title).strong().size(16.0).color(pal.fg));
                             // The runtime rides on the thumbnail; without one it
-                            // joins the channel line.
+                            // joins the channel line. A playlist's entry count
+                            // arrives as a ":entries:N" code to localize here.
+                            let uploader = match info.uploader.strip_prefix(":entries:") {
+                                Some(n) => format!("{n} {}", tl(self.lang, "info.videos")),
+                                None => info.uploader.clone(),
+                            };
                             let meta = if self.thumbnail.is_some() || info.duration.is_empty() {
-                                info.uploader.clone()
-                            } else if info.uploader.is_empty() {
+                                uploader.clone()
+                            } else if uploader.is_empty() {
                                 info.duration.clone()
                             } else {
-                                format!("{} · {}", info.uploader, info.duration)
+                                format!("{} · {}", uploader, info.duration)
                             };
                             if !meta.is_empty() {
                                 ui.add_space(4.0);
@@ -1467,7 +1480,7 @@ impl YoinkApp {
                                 );
                             });
                         } else if let Some(err) = &self.info_error {
-                            ui.label(RichText::new(err).color(pal.err));
+                            ui.label(RichText::new(self.err_text(err)).color(pal.err));
                         }
                     });
             });
@@ -1702,6 +1715,20 @@ impl YoinkApp {
         }
     }
 
+    /// Localize an engine failure code (":err_*") to the UI language; any other
+    /// string (e.g. yt-dlp's own English message) passes through unchanged.
+    fn err_text(&self, detail: &str) -> String {
+        match detail {
+            ":err_url" => tl(self.lang, "err.url"),
+            ":err_not_ready" => tl(self.lang, "err.not_ready"),
+            ":err_music" => tl(self.lang, "err.music"),
+            ":err_no_match" => tl(self.lang, "err.no_match"),
+            ":err_analyze" => tl(self.lang, "err.analyze"),
+            other => other,
+        }
+        .to_string()
+    }
+
     /// A queue item's status line and its colour.
     fn queue_status(&self, item: &crate::engine::QueueItem, pal: &crate::theme::Palette) -> (String, Color32) {
         use crate::engine::QueueState as S;
@@ -1741,7 +1768,7 @@ impl YoinkApp {
                 if item.detail.is_empty() {
                     tl(self.lang, "m.cola.failed").to_string()
                 } else {
-                    item.detail.clone()
+                    self.err_text(&item.detail)
                 },
                 pal.err,
             ),

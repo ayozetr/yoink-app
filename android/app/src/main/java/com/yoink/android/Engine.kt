@@ -1114,16 +1114,16 @@ object Engine {
         meta.execute {
             try {
                 if (!isHttpUrl(url)) {
-                    cb(false, "enlace no válido", ""); return@execute
+                    cb(false, ":err_url", ""); return@execute
                 }
                 infoCache[url]?.let { cb(true, it.title, it.thumb); return@execute }
                 if (!waitUntilReady()) {
-                    cb(false, "el motor aún no está listo", ""); return@execute
+                    cb(false, ":err_not_ready", ""); return@execute
                 }
                 if (nativeDetectMusic(url).isNotEmpty()) {
                     val m = resolveMusic(url)
                     if (m == null || m.tracks.isEmpty()) {
-                        cb(false, "no se pudo resolver el enlace de música", "")
+                        cb(false, ":err_music", "")
                     } else if (m.tracks.size == 1) {
                         cb(true, "${m.tracks[0].artists} - ${m.tracks[0].title}", m.tracks[0].coverUrl)
                     } else {
@@ -1149,7 +1149,7 @@ object Engine {
                 cb(true, title, thumb)
             } catch (t: Throwable) {
                 Log.w("yoink", "analyzeForShare failed", t)
-                cb(false, "no se pudo analizar el enlace", "")
+                cb(false, ":err_analyze", "")
             }
         }
     }
@@ -1193,11 +1193,11 @@ object Engine {
     fun requestInfo(url: String) {
         meta.execute {
             if (!isHttpUrl(url)) {
-                nativeInfoSafe(false, "enlace no válido", "", 0, "")
+                nativeInfoSafe(false, ":err_url", "", 0, "")
                 return@execute
             }
             if (!waitUntilReady()) {
-                nativeInfoSafe(false, "el motor aún no está listo", "", 0, "")
+                nativeInfoSafe(false, ":err_not_ready", "", 0, "")
                 return@execute
             }
             try {
@@ -1207,7 +1207,7 @@ object Engine {
                     val m = resolveMusic(url)
                     when {
                         m == null ->
-                            nativeInfoSafe(false, "no se pudo resolver el enlace de música", "", 0, "")
+                            nativeInfoSafe(false, ":err_music", "", 0, "")
                         m.tracks.size == 1 -> {
                             val t = m.tracks[0]
                             nativeInfoSafe(true, t.title, t.artists, (t.durationMs / 1000).toInt(), t.coverUrl)
@@ -1234,7 +1234,8 @@ object Engine {
                 val playlist = j.optString("_type") == "playlist"
                 val entries = j.optJSONArray("entries")?.length() ?: 0
                 val uploader = if (playlist) {
-                    "$entries vídeos"
+                    // A code the shared UI localizes ("N videos" / "N vídeos").
+                    ":entries:$entries"
                 } else {
                     j.optString("uploader").ifEmpty { j.optString("channel") }
                 }
@@ -1281,7 +1282,7 @@ object Engine {
                 pushThumbnail(thumb)
             } catch (e: Exception) {
                 Log.e("yoink", "getInfo failed", e)
-                nativeInfoSafe(false, "no se pudo analizar el enlace", "", 0, "")
+                nativeInfoSafe(false, ":err_analyze", "", 0, "")
             }
         }
     }
@@ -1476,13 +1477,13 @@ object Engine {
             // so a value starting with "-" (e.g. "--exec=…", "-o …") would be
             // parsed as a yt-dlp option — arbitrary file writes or command exec.
             if (!isHttpUrl(url)) {
-                Queue.fail(queued, "enlace no válido (debe empezar por http:// o https://)")
+                Queue.fail(queued, ":err_url")
                 report(-1, "enlace no válido")
                 return@execute
             }
             Queue.running(queued)
             if (!waitUntilReady()) {
-                Queue.fail(queued, "el motor aún no está listo")
+                Queue.fail(queued, ":err_not_ready")
                 report(-1, "el motor aún no está listo, prueba en unos segundos")
                 return@execute
             }
@@ -1493,7 +1494,7 @@ object Engine {
                 Queue.running(queued, ":resolve")
                 val m = resolveMusic(url)
                 if (m == null || m.tracks.isEmpty()) {
-                    Queue.fail(queued, "no se pudo resolver el enlace de música")
+                    Queue.fail(queued, ":err_music")
                     report(-1, "no se pudo resolver el enlace de música")
                     return@execute
                 }
@@ -1788,7 +1789,7 @@ object Engine {
             report(0, "buscando fuente para: ${track.artists} - ${track.title}")
             val src = findYoutubeSource(track, poToken)
             if (src.isEmpty()) {
-                Queue.fail(queued, "sin coincidencia en YouTube")
+                Queue.fail(queued, ":err_no_match")
                 report(-1, "sin coincidencia: ${track.artists} - ${track.title}")
                 return
             }
