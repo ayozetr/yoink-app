@@ -40,8 +40,8 @@ class App : Application() {
         val yoinkPrefs = getSharedPreferences("yoink", Context.MODE_PRIVATE)
         val savedPrefs = yoinkPrefs.getString("prefs", null)
         if (!savedPrefs.isNullOrEmpty()) Engine.nativePrefs(savedPrefs)
-        // Restore the aria2c opt-in (and kick off its lazy init if it was on).
-        if (yoinkPrefs.getBoolean("aria2c_enabled", false)) Engine.setAria2c("1")
+        // Restore the aria2c setting (on by default; kicks off its lazy init).
+        if (yoinkPrefs.getBoolean("aria2c_enabled", true)) Engine.setAria2c("1")
         // Restore the "detect copied links" opt-in, so onResume knows to peek.
         clipboardDetect = yoinkPrefs.getBoolean("clipboard_detect", false)
         // First launch: run the welcome + permissions onboarding (the UI reads

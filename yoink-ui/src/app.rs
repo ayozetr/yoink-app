@@ -280,7 +280,10 @@ impl Default for YoinkApp {
             music_folders: true,
             fetch_lyrics: true,
             sponsorblock: false,
-            aria2c: false,
+            // On by default: aria2c speeds up http/https downloads, is scoped away
+            // from fragmented streams, and auto-falls back to the built-in
+            // downloader on any failure, so it can only ever help.
+            aria2c: true,
             clipboard_detect: false,
             check_updates: true,
             notifications: true,

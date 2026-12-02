@@ -981,8 +981,38 @@ object Engine {
 
     // The yt-dlp option that routes a download through aria2c, or null when it's
     // off or not ready yet (so the download quietly uses the built-in downloader).
+    // Scoped to http/https only: aria2c can't handle fragmented streams (HLS/DASH,
+    // as TikTok/Instagram/live serve), so those stay on yt-dlp's native downloader.
     private fun aria2cOption(): String? =
-        if (aria2cEnabled && aria2cReady) "libaria2c.so" else null
+        if (aria2cEnabled && aria2cReady) "http,https:libaria2c.so" else null
+
+    // Run a download, and if aria2c was in play and it fails (not a cancel), retry
+    // once with the built-in downloader — so turning aria2c on can never make a
+    // download fail, only ever speed it up. Only aria2c adds "--downloader", so
+    // its presence flags that first attempt; the retry rebuilds the exact same
+    // command without that option.
+    private fun executeWithAriaFallback(
+        req: YoutubeDLRequest,
+        id: String,
+        canceled: () -> Boolean,
+        cb: (Float, Long, String?) -> Unit,
+    ) {
+        try {
+            YoutubeDL.getInstance().execute(req, id, cb)
+        } catch (e: Exception) {
+            if (!req.hasOption("--downloader") || canceled() || e is YoutubeDL.CanceledException) {
+                throw e
+            }
+            Log.w("yoink", "aria2c download failed; retrying with the built-in downloader", e)
+            val args = req.buildCommand().toMutableList()
+            val i = args.indexOf("--downloader")
+            if (i >= 0) {
+                if (i + 1 < args.size) args.removeAt(i + 1)
+                args.removeAt(i)
+            }
+            YoutubeDL.getInstance().execute(YoutubeDLRequest(args), id, cb)
+        }
+    }
 
     // Called from Rust (the "detect copied links" toggle, and once at startup with
     // the saved value). Persist it so MainActivity.onResume knows whether to peek
@@ -1590,7 +1620,7 @@ object Engine {
                 else "video $quality $container subs=$embedSubs chapters=$embedChapters",
             )
             report(0, "iniciando: $url")
-            YoutubeDL.getInstance().execute(req, queued.id) { progress, _, line ->
+            executeWithAriaFallback(req, queued.id, { queued.canceled }) { progress, _, line ->
                 Queue.progress(queued, progress, line)
                 report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
             }
@@ -1782,7 +1812,7 @@ object Engine {
                 return
             }
             Queue.running(queued)
-            YoutubeDL.getInstance().execute(req, queued.id) { progress, _, line ->
+            executeWithAriaFallback(req, queued.id, { queued.canceled }) { progress, _, line ->
                 Queue.progress(queued, progress, line)
                 report(progress.toInt(), if (line.isNullOrBlank()) "descargando…" else line)
             }
