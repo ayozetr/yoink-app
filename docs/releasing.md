@@ -14,7 +14,9 @@ being ported.
    `desktop-minter/Cargo.toml` (keep them in sync). The updater manifest reads the
    version from `desktop/Cargo.toml` (`make_latest_json_egui.py`).
 3. **Tag and push:** `git tag v<ver> && git push origin v<ver>`.
-4. CI builds + signs the AppImage and **drafts** the release with `latest.json`.
+4. CI builds + signs the AppImage, **launches it on several distros**
+   (`smoke-linux`, see below) and, if they all pass, **drafts** the release with
+   `latest.json`.
 5. **Edit the draft's notes** (keep the hidden `<!-- /whatsnew -->` marker before
    the Downloads section — the "What's new" popup trims to the part before it) and
    **publish**. Publishing makes `latest.json` live for the in-app updater and for
@@ -37,7 +39,23 @@ uploads it as an artifact without drafting a release.
    `.desktop` entry and icon.
 3. `linuxdeploy` (+ the GTK plugin) bundles the runtime libraries and
    `appimagetool` packs `Yoink_<ver>_amd64.AppImage`. No WebKit — far smaller than
-   the old Tauri bundle (~100 MB vs ~210 MB).
+   the old Tauri bundle (~100 MB vs ~210 MB). `libwayland-*` is excluded
+   (`--exclude-library`) so the host's is always used (see Troubleshooting).
+
+## Distro smoke test
+
+`scripts/smoke_test_appimage.sh` starts the AppImage in throwaway Docker
+containers (Ubuntu 22.04 and 24.04, Debian 12, Fedora, Arch) under Wayland
+(headless weston) and X11 (Xvfb), with Mesa software rendering, and fails if the
+app doesn't stay up. It catches the "won't open on distro X" bugs a library
+bundled from the build runner can cause. CI runs one distro per matrix job
+(`smoke-linux`), and the release is only drafted if all of them pass. Locally:
+
+```bash
+bash scripts/smoke_test_appimage.sh desktop/target/appimage/Yoink_<ver>_amd64.AppImage
+bash scripts/smoke_test_appimage.sh <AppImage> archlinux:latest   # just one distro
+bash scripts/smoke_test_appimage.sh squashfs-root                 # an extracted AppDir
+```
 
 ## Signing & the updater
 
@@ -102,6 +120,10 @@ APK's `versionName`.
   Confirm the GitHub runner installed `libgtk-3-dev`,
   `libayatana-appindicator3-dev`, `libxdo-dev` and that the GTK plugin ran. Build
   on the oldest supported runner (`ubuntu-22.04`) for glibc compatibility.
+- **AppImage exits at startup with `CreateSurfaceError(FailedToCreateSurfaceForAnyBackend)`**
+  (rolling distros under Wayland): an old `libwayland-*` from the build runner
+  got bundled and clashes with the host's Mesa. The build script excludes them
+  and fails if any ends up in the AppDir.
 - **Update rejected ("signature verification failed"):** the AppImage was signed
   with a different key than `UPDATE_PUBKEY`, or re-compressed after signing. Sign
   the final AppImage and don't modify it afterwards.

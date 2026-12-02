@@ -70,7 +70,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libgtk-3-dev libayatana-appindicator3-dev libxdo-dev librsvg2-dev \
-            patchelf file xz-utils nasm cmake pkg-config
+            patchelf file xz-utils nasm cmake pkg-config libxkbcommon-x11-0
 
       - name: Build minimal ffmpeg + ffprobe
         run: bash scripts/build_ffmpeg.sh
@@ -100,6 +100,30 @@ jobs:
           name: linux
           path: out/
           if-no-files-found: error
+
+  # Launch the built AppImage on several distros (Wayland + X11, software
+  # rendering) before anything is released: a library bundled from the build
+  # runner can make the app exit at startup on newer hosts, as libwayland did in
+  # 5.0.0–5.1.1 on Arch/Fedora. See scripts/smoke_test_appimage.sh.
+  smoke-linux:
+    name: Smoke test AppImage (${{ matrix.distro }})
+    needs: build-linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu:22.04, ubuntu:24.04, debian:12, fedora:latest, archlinux:latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: dist
+      - name: Start the app in ${{ matrix.distro }}
+        run: |
+          appimage="$(ls dist/Yoink_*_amd64.AppImage)"
+          chmod +x "$appimage"   # artifacts don't keep the exec bit
+          bash scripts/smoke_test_appimage.sh "$appimage" "${{ matrix.distro }}"
 
   build-windows:
     name: Build Windows installer
@@ -237,7 +261,7 @@ jobs:
 
   release:
     name: Draft GitHub release
-    needs: [build-linux, build-windows, build-android]
+    needs: [build-linux, smoke-linux, build-windows, build-android]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:

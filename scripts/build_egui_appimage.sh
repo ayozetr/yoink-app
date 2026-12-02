@@ -55,13 +55,44 @@ export NO_STRIP=1                    # some runners' strip chokes on the bundled
 export OUTPUT="$OUT"
 export VERSION
 
+# winit dlopen()s libxkbcommon-x11 at runtime (it is not a linked NEEDED entry),
+# so linuxdeploy's dependency scanner misses it and the app panics on a minimal
+# system that lacks it ("Library libxkbcommon-x11.so could not be loaded" — e.g.
+# the AppImage catalog's test runner). Bundle it explicitly; linuxdeploy pulls in
+# its own deps too. Path differs across distros (Arch /usr/lib vs Debian/Ubuntu
+# /usr/lib/x86_64-linux-gnu), so resolve it through ldconfig.
+EXTRA_LIBS=()
+# grep/sed read all of ldconfig (no early exit, so ldconfig isn't SIGPIPE'd under
+# `set -o pipefail`); take the first match in the shell.
+xkb_x11="$(ldconfig -p 2>/dev/null | grep 'libxkbcommon-x11\.so\.0' | sed -n 's/.*=> //p' || true)"
+xkb_x11="${xkb_x11%%$'\n'*}"
+if [[ -n "$xkb_x11" && -e "$xkb_x11" ]]; then
+  EXTRA_LIBS+=(--library "$xkb_x11")
+else
+  echo "WARN: libxkbcommon-x11.so.0 not found to bundle; the AppImage may crash on minimal systems" >&2
+fi
+
+# Don't ship the build host's libwayland: the bundled copy (from the Ubuntu 22.04
+# runner) ends up loaded alongside a newer host's Mesa EGL/Vulkan WSI, and wgpu
+# then can't create a surface on any backend, so the app exits at startup with
+# `CreateSurfaceError(FailedToCreateSurfaceForAnyBackend)` on rolling distros
+# (Arch, CachyOS, Fedora...) under Wayland. Every desktop that can run this
+# AppImage (glibc >= 2.35) has a libwayland at least as new, and GTK3 already
+# depends on it, so always use the host's.
 "$TOOLS/linuxdeploy" \
   --appdir "$APPDIR" \
+  --exclude-library 'libwayland-*' \
   --executable "$APPDIR/usr/bin/yoink-desktop" \
   --desktop-file "$APPDIR/usr/share/applications/yoink.desktop" \
   --icon-file "$APPDIR/usr/share/icons/hicolor/512x512/apps/yoink.png" \
+  "${EXTRA_LIBS[@]}" \
   --plugin gtk \
   --output appimage
+
+if compgen -G "$APPDIR/usr/lib/libwayland-*" >/dev/null; then
+  echo "ERROR: libwayland got bundled into the AppDir; it must come from the host" >&2
+  exit 1
+fi
 
 mv -f "$OUT" "$WORK/$OUT"
 echo "[OK] $WORK/$OUT ($(du -h "$WORK/$OUT" | cut -f1))"

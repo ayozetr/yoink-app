@@ -193,7 +193,9 @@ python scripts/build_windows.py       # on Windows -> desktop/target/windows/Yoi
 `yoink-core` + the pinned standalone `yt-dlp` + the minimal `ffmpeg`/`ffprobe`
 (`backend_proc.rs` finds them as siblings), then linuxdeploy (+ gtk plugin)
 bundles the runtime libs and appimagetool packs it. No WebKit, so it's far
-smaller than the old Tauri bundle. `build_windows.py` is the Windows counterpart:
+smaller than the old Tauri bundle. `libwayland-*` is deliberately **not** bundled
+(it clashes with a newer host's Mesa and the app can't open a window), and
+`smoke_test_appimage.sh` launches the AppImage on several distros in Docker. `build_windows.py` is the Windows counterpart:
 it vendors a prebuilt LGPL **shared** ffmpeg (`scripts/ffmpeg-windows.txt`), runs
 `build_core.py`, builds the egui `.exe` (GUI subsystem, with an embedded icon via
 `build.rs`), and packs a per-user NSIS installer
