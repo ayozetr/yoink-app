@@ -21,7 +21,7 @@ egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
 jni = "0.21"
 winit = { version = "0.30", features = ["android-native-activity"] }
 log = "0.4"
-android_logger = "0.14"
+android_logger = "0.15"
 # Drives the async catalogue/lyrics lookups in yoink-tag (reqwest needs a tokio
 # runtime); the JNI autotag call blocks on a small current-thread runtime.
 tokio = { version = "1.43.0", features = ["rt", "net", "time"] }
