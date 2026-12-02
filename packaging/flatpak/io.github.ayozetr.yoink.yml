@@ -79,6 +79,9 @@ modules:
       append-path: /usr/lib/sdk/rust-nightly/bin
       env:
         CARGO_HOME: /run/build/yoink/cargo
+        # rustc links via cc directly and ignores the env LDFLAGS, so point it at
+        # /app/lib explicitly (where the libxdo module installed libxdo.so).
+        RUSTFLAGS: -L/app/lib
     build-commands:
       # Build only the desktop app and the backend it supervises. The PO-token
       # minter (desktop-minter) is left out of v1: it needs a WebView (webkit2gtk)
