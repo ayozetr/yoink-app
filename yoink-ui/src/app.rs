@@ -2437,8 +2437,8 @@ impl YoinkApp {
     fn ajustes(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
         let pal = crate::theme::palette(self.dark);
 
-        // Appearance.
-        section(ui, &tl(self.lang, "m.sec.appearance").to_uppercase());
+        // Preferences: appearance plus the app-wide preference toggles.
+        section(ui, &tl(self.lang, "m.sec.preferences").to_uppercase());
         settings_card(ui, &pal, |ui| {
             row(ui, tl(self.lang, "set.theme"), |ui| {
                 let modes = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
@@ -2485,6 +2485,27 @@ impl YoinkApp {
                         }
                     });
             });
+            card_divider(ui, &pal);
+            // System notifications (finished download, new version). The engine
+            // is told only when it changes (so it never prompts at startup).
+            let notif_before = self.notifications;
+            help_toggle(ui, &pal, tl(self.lang, "set.notifications"), tl(self.lang, "m.set.notifications_help"), &mut self.notifications);
+            if self.notifications != notif_before {
+                engine.set_notifications(self.notifications);
+            }
+            // Auto-detect a copied link and prefill the Inicio bar (Android only;
+            // reading the clipboard shows a system note, so it's opt-in).
+            if cfg!(target_os = "android") {
+                card_divider(ui, &pal);
+                let clip_before = self.clipboard_detect;
+                help_toggle(ui, &pal, tl(self.lang, "set.clipboard"), tl(self.lang, "m.set.clipboard_help"), &mut self.clipboard_detect);
+                if self.clipboard_detect != clip_before {
+                    engine.set_clipboard_detect(self.clipboard_detect);
+                }
+            }
+            card_divider(ui, &pal);
+            // Check for a newer release on launch.
+            help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
         });
 
         // Downloads.
@@ -2503,6 +2524,21 @@ impl YoinkApp {
                 }
                 card_divider(ui, &pal);
             }
+            help_toggle(ui, &pal, tl(self.lang, "set.music_folders"), tl(self.lang, "m.set.music_folders_help"), &mut self.music_folders);
+            card_divider(ui, &pal);
+            // "Simultaneous downloads" = aria2c's multi-connection downloader
+            // (opt-in; its binary is fetched lazily and it falls back to the
+            // built-in downloader when it isn't ready).
+            let aria2c_before = self.aria2c;
+            help_toggle(ui, &pal, tl(self.lang, "set.concurrent"), tl(self.lang, "m.set.concurrent_help"), &mut self.aria2c);
+            if self.aria2c != aria2c_before {
+                engine.set_aria2c(self.aria2c);
+            }
+        });
+
+        // Processing: what Yoink does to a file once it's downloaded.
+        section(ui, &tl(self.lang, "m.sec.processing").to_uppercase());
+        settings_card(ui, &pal, |ui| {
             help_toggle(ui, &pal, tl(self.lang, "set.normalize"), tl(self.lang, "m.set.normalize_help"), &mut self.normalize_audio);
             if self.normalize_audio {
                 row(ui, tl(self.lang, "set.loudness"), |ui| {
@@ -2523,30 +2559,9 @@ impl YoinkApp {
                 });
             }
             card_divider(ui, &pal);
-            help_toggle(ui, &pal, tl(self.lang, "set.music_folders"), tl(self.lang, "m.set.music_folders_help"), &mut self.music_folders);
-            card_divider(ui, &pal);
-            help_toggle(ui, &pal, tl(self.lang, "set.lyrics"), tl(self.lang, "m.set.lyrics_help"), &mut self.fetch_lyrics);
-            card_divider(ui, &pal);
             help_toggle(ui, &pal, tl(self.lang, "set.sponsorblock"), tl(self.lang, "m.set.sponsorblock_help"), &mut self.sponsorblock);
             card_divider(ui, &pal);
-            // aria2c external downloader (opt-in). Toggling it tells the engine to
-            // enable it (and lazily fetch its binary the first time).
-            let aria2c_before = self.aria2c;
-            help_toggle(ui, &pal, tl(self.lang, "set.aria2c"), tl(self.lang, "m.set.aria2c_help"), &mut self.aria2c);
-            if self.aria2c != aria2c_before {
-                engine.set_aria2c(self.aria2c);
-            }
-            // Auto-detect a copied link and prefill the Inicio bar when it's empty
-            // (Android only — it reuses the platform clipboard on resume; opt-in,
-            // since reading the clipboard shows a system note on Android 12+).
-            if cfg!(target_os = "android") {
-                card_divider(ui, &pal);
-                let clip_before = self.clipboard_detect;
-                help_toggle(ui, &pal, tl(self.lang, "set.clipboard"), tl(self.lang, "m.set.clipboard_help"), &mut self.clipboard_detect);
-                if self.clipboard_detect != clip_before {
-                    engine.set_clipboard_detect(self.clipboard_detect);
-                }
-            }
+            help_toggle(ui, &pal, tl(self.lang, "set.lyrics"), tl(self.lang, "m.set.lyrics_help"), &mut self.fetch_lyrics);
         });
 
         // yt-dlp: the platform's own copy (Android), when it reports one.
@@ -2623,15 +2638,12 @@ impl YoinkApp {
                 }
             });
             card_divider(ui, &pal);
-            // Check on launch (the toggle), below the manual check.
-            help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
-            card_divider(ui, &pal);
-            // System notifications (finished download, new version).
-            let notif_before = self.notifications;
-            help_toggle(ui, &pal, tl(self.lang, "set.notifications"), tl(self.lang, "m.set.notifications_help"), &mut self.notifications);
-            if self.notifications != notif_before {
-                engine.set_notifications(self.notifications);
-            }
+            // Report a problem — opens the project's GitHub issues.
+            detail_row(ui, &pal, tl(self.lang, "set.report"), tl(self.lang, "m.set.report_help"), |ui| {
+                if ui.button("Issues").clicked() {
+                    engine.open_url("https://github.com/ayozetr/yoink-app/issues");
+                }
+            });
             card_divider(ui, &pal);
             // Support the project (Ko-fi): short label, the link below it.
             detail_row(ui, &pal, tl(self.lang, "about.support"), "ko-fi.com/ayozetr", |ui| {
