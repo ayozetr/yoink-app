@@ -4,13 +4,14 @@ Guidance for coding agents (Claude Code and others) and humans working in this r
 
 ## What is Yoink
 
-Yoink is a **local** desktop app for downloading high-fidelity video and audio
-from multiple platforms. The download engine is **exclusively
-[yt-dlp](https://github.com/yt-dlp/yt-dlp)**; [ffmpeg](https://ffmpeg.org/) is
-used to merge high-quality video + audio formats. Everything runs on the user's
-machine — there is no server and no web deployment.
+Yoink is a **local** app for downloading high-fidelity video and audio from
+multiple platforms, on the **desktop** (Linux/Windows) and on **Android**. The
+download engine is **exclusively [yt-dlp](https://github.com/yt-dlp/yt-dlp)**;
+[ffmpeg](https://ffmpeg.org/) is used to merge high-quality video + audio
+formats. Everything runs on the user's device — there is no server and no web
+deployment.
 
-## Architecture (local, two native Rust layers)
+## Architecture (local, native Rust)
 
 - **Desktop app** — native **Rust + [egui](https://github.com/emilk/egui)/eframe**
   (`desktop/`). A reactive, flat "Flat Minimal" UI (Gloock titles + Inter),
@@ -27,8 +28,22 @@ machine — there is no server and no web deployment.
 - **Minter** — a small helper crate (`desktop-minter/`, `yoink-minter`): a hidden
   WebView that mints YouTube PO tokens. The desktop app spawns it only while
   `po_token_mode` is `auto`.
+- **Shared UI** — the egui screen logic, design tokens and the `DownloadEngine`
+  trait live in a shared **`yoink-ui`** crate. The desktop re-exports its i18n and
+  tokens but renders its own `desktop/src/app.rs`; the Android app renders
+  `yoink-ui`'s screen directly (so `YoinkApp::ui` is effectively Android-only).
+- **Android app** — native **Rust egui** reusing `yoink-ui`, hosted by a thin
+  Kotlin `NativeActivity` shell (`android/`) that backs the `DownloadEngine` trait
+  with [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android)
+  (yt-dlp + Python + ffmpeg) over **JNI**. No backend process and no server: it
+  does **not** use the REST/WebSocket contract below — downloads run in-process and
+  stream progress back through JNI. Feature-complete (video/audio formats, music
+  import + auto-tag, playlists/queue, SponsorBlock, aria2c, onboarding, history,
+  14 languages). Distribution mirrors the desktop: a sideloaded, signed APK that
+  self-updates from GitHub releases (the Play Store bans yt-dlp apps). See
+  [`android/README.md`](android/README.md).
 
-### Communication contract (strict)
+### Communication contract (strict, desktop ↔ backend)
 
 The desktop app is a REST/WebSocket client of `yoink-core` on `127.0.0.1`. The
 endpoint behaviours below are the contract; the Rust structs in `backend-rs/src/`
@@ -84,6 +99,8 @@ keep both sides in sync.
 ├── AGENTS.md                 # this file
 ├── README.md                 # project overview + quick start
 ├── docs/                     # architecture, roadmap, per-layer guides
+├── yoink-ui/                 # shared egui UI + design tokens + DownloadEngine trait
+│                             #   (desktop re-exports it; Android renders it)
 ├── desktop/                  # the native egui desktop app (yoink-desktop)
 │   ├── src/                  # app.rs (UI + state), api.rs (backend client +
 │   │                         #   self-update), backend_proc.rs, deeplink.rs,
@@ -100,6 +117,10 @@ keep both sides in sync.
 │                             #   matching.rs, music.rs, autotag.rs, nfo.rs,
 │                             #   library.rs, vr.rs, audio_normalize.rs,
 │                             #   po_token.rs, cli.rs
+├── android/                  # the native Android app (see android/README.md)
+│   ├── rust/                 #   egui UI + JNI bridge (cdylib → libyoink_android.so)
+│   ├── app/                  #   Gradle/Kotlin shell over youtubedl-android (Engine.kt, …)
+│   └── fastlane/metadata/    #   store listing (IzzyOnDroid/F-Droid), en-US + es
 └── scripts/                  # build_ffmpeg.sh, build_core.py, build_egui_appimage.sh,
                               #   make_latest_json_egui.py, gen_licenses.py, smoke_test.sh,
                               #   yoink (CLI)
@@ -119,6 +140,25 @@ cd desktop && cargo clippy --release -- -D warnings && cargo test --release
 The desktop app finds `yoink-core` beside its own executable (a release build
 ships it as a sibling); in a dev build it reuses a `yoink-core` already serving
 the port, or spawns one found via `$YOINK_CORE` / the workspace build.
+
+### Android app (`android/`)
+
+```bash
+# Lint the shared UI crate (holds most of the Android screen logic):
+cargo clippy --manifest-path yoink-ui/Cargo.toml -- -D warnings
+# Build the debug APKs (needs JDK 17, the Android SDK + the pinned NDK):
+cd android
+JAVA_HOME=<jdk17> ANDROID_HOME=<sdk> ANDROID_NDK_HOME=<sdk>/ndk/29.0.14206865 \
+  ./gradlew assembleDebug            # -> app/build/outputs/apk/debug/*.apk
+```
+
+Pass `-PyoinkVersion=X.Y.Z` to set the version (the `versionCode` is derived as
+`major*10000 + minor*100 + patch`; bump it for every APK the device must accept as
+an update). `build_rust.sh` cross-compiles the Rust `.so` per ABI into `jniLibs`
+before AGP packages the APK. There is no local backend; the download engine runs
+in-process via JNI, so real downloads can only be verified on a device/emulator
+with yt-dlp (an ARM emulator or a real phone — the x86_64 emulator can't run it).
+See [`android/README.md`](android/README.md).
 
 ### Backend (`backend-rs/`)
 

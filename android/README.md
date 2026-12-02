@@ -1,132 +1,87 @@
-# Yoink for Android (skeleton)
+# Yoink for Android
 
-Experimental, **work in progress**. A native Android app that reuses Yoink's
-egui UI (Rust) on top of [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android)
+A native Android app that reuses Yoink's egui UI (Rust, the shared **`yoink-ui`**
+crate) on top of [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android)
 (the library Seal uses, which packages Python + yt-dlp + ffmpeg) as the download
-engine, bridged over JNI. Distribution is meant to mirror the desktop app:
-sideloaded APK that self-updates from GitHub releases (Play Store bans yt-dlp
-apps), verifying the same minisign signature.
+engine, bridged over **JNI**. A thin Kotlin `NativeActivity` shell hosts egui and
+backs the `DownloadEngine` trait; there is no backend process and no server —
+downloads run in-process and stream progress back to the UI through JNI.
 
-This directory is the scaffold only. Two feasibility probes passed before it was
-written: egui renders + takes touch/keyboard on Android, and a Rust worker thread
-can stream progress back into Java over JNI (the shape `YoutubeDL.execute` needs).
+It is **feature-complete**: paste or share a link (or search YouTube/SoundCloud),
+video up to 4K (MP4/MKV/WebM, codec pick, trim) or audio (MP3/M4A/Opus/FLAC/WAV);
+music import from Spotify/Apple Music/TIDAL/Deezer/Amazon with auto-tagging (cover,
+artist, album, lyrics) and Artist/Album folders; playlists and a queue with retry;
+SponsorBlock; aria2c multi-connection downloads ("Descargas simultáneas", on by
+default, scoped to http/https with an automatic fall-back to the built-in
+downloader so it can never break a download); a first-launch onboarding; a local
+history with re-tagging; notifications; 14 languages; and hardware-Back that
+closes overlays.
+
+Distribution mirrors the desktop app: a sideloaded, signed APK that **self-updates
+from GitHub releases** (the Play Store bans yt-dlp apps), verifying the signature
+before installing. Install via [Obtainium](https://github.com/ImranR98/Obtainium)
+(tracks GitHub releases), IzzyOnDroid (F-Droid-compatible, inclusion in progress),
+or the direct APK. The store listing lives in `fastlane/metadata/android/{en-US,es}/`.
 
 ## Architecture
 
 ```
 android/
 ├── rust/                       # egui UI + JNI bridge (cdylib → libyoink_android.so)
-│   └── src/lib.rs              #   YoinkApp (egui), JNI_OnLoad, nativeProgress, trigger_download
+│   └── src/lib.rs              #   renders yoink-ui, JNI_OnLoad, the engine<->Kotlin bridge
 ├── app/                        # Gradle Android app (Kotlin, thin shell)
 │   └── src/main/
 │       ├── AndroidManifest.xml #   NativeActivity hosting egui (android.app.lib_name = yoink_android)
 │       └── java/com/yoink/android/
-│           ├── App.kt          #   Application: inits youtubedl-android + ffmpeg
-│           └── Engine.kt       #   startDownload(url) ← Rust ; nativeProgress(pct,line) → Rust
+│           ├── App.kt          #   Application: inits youtubedl-android + ffmpeg, restores prefs
+│           ├── Engine.kt       #   the DownloadEngine impl: downloads, info, autotag, aria2c, …
+│           ├── MainActivity.kt #   share intent, permissions, hardware Back, system-bar insets
+│           ├── History.kt / Queue.kt / Notifications.kt / PoTokenMinter.kt
+│           └── …
+├── minter/                     # bgutils-js PO-token minter, built to assets/po_minter.js
+├── fastlane/metadata/android/  # store listing (IzzyOnDroid/F-Droid): en-US + es
 └── build_rust.sh               # builds the Rust crate per ABI into app/src/main/jniLibs
 ```
 
-Flow: egui "Descargar" → (JNI) `Engine.startDownload` → `YoutubeDL.execute` off-thread
-→ progress → (JNI) `Engine.nativeProgress` → shared buffer → egui shows it.
+Flow: egui "Descargar" → (JNI) `Engine.startDownload` → `YoutubeDL.execute`
+off-thread → progress → (JNI) `Engine.nativeProgress` → shared buffer → egui
+shows it. Metadata, music import, auto-tagging and the manual tag panel follow the
+same in-process JNI pattern, each backed by a shared Rust crate (`yoink-tag`,
+`yoink-music`).
 
 ## Prerequisites
 
 - Rust targets: `rustup target add x86_64-linux-android aarch64-linux-android`
-- Android SDK + NDK (set `ANDROID_HOME`; NDK auto-detected under `$ANDROID_HOME/ndk`)
-- JDK 17 (Android Gradle Plugin does not accept JDK 27) — e.g. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk`
+- Android SDK + NDK (set `ANDROID_HOME`; point `ANDROID_NDK_HOME` at the pinned NDK)
+- JDK 17 (the Android Gradle Plugin does not accept newer JDKs) — e.g. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk`
 
 ## Build
 
 ```bash
 cd android
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk ANDROID_HOME=/opt/android-sdk ./gradlew assembleDebug
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk ANDROID_HOME=/opt/android-sdk \
+  ANDROID_NDK_HOME=/opt/android-sdk/ndk/29.0.14206865 \
+  ./gradlew assembleDebug -PyoinkVersion=X.Y.Z
 ```
 
 `gradlew`/`build_rust.sh` build the Rust `.so` for each ABI into `jniLibs`, then
-AGP packages the APK (`app/build/outputs/apk/debug/`).
+AGP packages per-ABI APKs (`app/build/outputs/apk/debug/app-<abi>-debug.apk`).
+`-PyoinkVersion` sets `versionName`; the `versionCode` is derived as
+`major*10000 + minor*100 + patch` (bump it for every APK the device must accept as
+an update). Clippy the shared screen logic with
+`cargo clippy --manifest-path yoink-ui/Cargo.toml -- -D warnings`. Real downloads
+can only be verified on a device or an **ARM** emulator — the x86_64 emulator
+can't run the bundled yt-dlp (ARM Python).
 
-## Status / TODO
+## Status
 
-- [x] Scaffold: egui UI, JNI bridge, youtubedl-android wiring, Gradle + cargo build glue
-- [x] Shared `yoink-ui` crate (design tokens + engine trait + screen), reused by Android
-- [x] Gradle wrapper + first full `assembleDebug` → 65 MB debug APK (x86_64 + arm64-v8a)
-- [x] End-to-end pipeline proven on the emulator: the shared egui screen renders with
-      Yoink's theme, and tap → JNI → `Engine.startDownload` → youtubedl-android runs
-      yt-dlp, whose live output streams back through `nativeProgress` into the UI
-- [x] Real end-to-end download works: bumped youtubedl-android to 0.18.1 (bundles
-      Python 3.11+, required by current yt-dlp; 0.16.0 shipped Python 3.8) and call
-      `YoutubeDL.updateYoutubeDL(NIGHTLY)` on first run. Verified downloading a real
-      YouTube video to `Download/Yoink/` with live % progress streamed into the UI.
-- [x] Port Yoink's real UI into `yoink-ui`, adapted to touch: bottom nav
-      (Inicio/Cola/Historial/Ajustes, Registro inside Ajustes), Inicio with
-      Vídeo/Audio + quality/container/format + switches + Descargar, the Cola with
-      a card + progress bar per download, Ajustes with a working theme toggle, and
-      system-bar insets.
-- [x] Storage: request All-files access (MANAGE_EXTERNAL_STORAGE on Android 11+,
-      legacy WRITE_EXTERNAL_STORAGE below) so downloads save to Download/Yoink. A
-      SAF folder-picker to let the user choose the location is a possible later
-      enhancement.
-- [x] i18n (14 languages): the translations are single-sourced in `yoink-ui`
-      (i18n.rs moved there; desktop re-exports it), the mobile UI renders through
-      `tl(lang, key)`, Ajustes has a language picker, the choice persists, and the
-      initial language is seeded from the device locale.
-- [x] Real download history: finished downloads are persisted as JSON in the
-      app's files dir and listed in the Historial tab (newest first), surviving
-      relaunches (DownloadEngine::history + the Kotlin History object).
-- [x] Persisted preferences: the theme and the Inicio download defaults survive
-      a restart (DownloadEngine::take_prefs/save_prefs ↔ SharedPreferences). The
-      eframe wrapper's clear_color follows the theme so the light canvas is light.
-- [x] "Compartir a Yoink" share intent: an ACTION_SEND / text/plain target
-      (singleTop MainActivity) extracts the shared URL and opens Inicio with it
-      prefilled, for both a cold-start share and a share while Yoink is running.
-- [x] Download options honoured: Inicio's choices (Vídeo/Audio, quality,
-      container, audio format/bitrate, subtitles, chapters) are marshalled over
-      JNI as a DownloadRequest and translated into the yt-dlp request, instead of
-      a fixed `-f best`.
-- [x] Metadata card on Inicio: a link is analyzed via youtubedl-android getInfo
-      (DownloadEngine::request_info/take_info) and its thumbnail + title + uploader
-      · duration shown above the options. The thumbnail is downloaded and decoded
-      in Kotlin (BitmapFactory) and uploaded as an egui texture
-      (DownloadEngine::take_thumbnail).
-- [~] Have the desktop app adopt `yoink-ui` too (single-source the UI): the
-      **theme** (palette + egui style mapping) is now shared — `desktop/src/theme.rs`
-      is a thin shim over `yoink_ui::theme`. Still to share: the screens themselves.
-- [x] Auto-tag audio after a download, reusing the backend's logic (now split
-      into the shared `yoink-tag` crate): derive artist/title from the filename,
-      look the track up on Apple Music / Deezer / MusicBrainz, write the tags +
-      front cover, and — with lyrics on — embed LRCLIB plain lyrics and write a
-      synced `.lrc` sidecar. The pipeline runs in Rust on a blocking tokio
-      runtime (Engine.nativeAutotag) after youtubedl-android finishes. Verified
-      on the emulator (a real mp3 came out fully tagged, cover + `.lrc` included).
-- [x] Music import (tracks, albums and playlists): paste/share a Spotify/Deezer/
-      Apple/Tidal/Amazon link → resolve the whole tracklist (shared `yoink-music`,
-      returned as JSON) and show it on Inicio (a track, or a collection with its
-      cover + "N canciones") → on download, for each track search YouTube
-      (youtubedl-android `ytsearch`), rank with the spotDL-ported scorer, download
-      the winner, and tag the file with that track's own metadata + cover + lyrics
-      (shared `yoink-tag`). Each track is its own queue item. Verified on the
-      emulator: a Deezer track (tagged with Deezer's album + ISRC + cover) and a
-      5-track Deezer album (all tracks matched, downloaded and tagged).
-- [x] Download-folder picker: choose where downloads go (persisted; default
-      Download/Yoink). It's an **in-app** browser, not the system picker —
-      ACTION_OPEN_DOCUMENT_TREE backgrounds the NativeActivity and eframe 0.37
-      aborts (SIGABRT in android_main) when its GL surface is destroyed for the
-      picker, so instead egui lists directories under shared storage with
-      `std::fs` (All-files access) and the user navigates + "use this folder".
-      Verified a download lands in the chosen folder.
-- [x] Music-folder relocation: with "music folders" on, a tagged audio file is
-      moved into `<download dir>/<Artist>/<Album>/<Title>.ext` (+ its `.lrc`),
-      reusing the backend's layout logic (now in `yoink-tag::library`). `.nfo`
-      sidecars stay off mobile. Verified on the emulator.
-- VR immersive handling and `.nfo` sidecars are intentionally out of scope on
-  mobile (headset playback / media-server workflows); revisit only on request.
-- [ ] APK self-update from GitHub releases + minisign verification
-- [x] PO-token handling (opt-in, like the desktop): an offscreen WebView mints a
-      YouTube session PO token with bgutils-js (bundled from `android/minter` to
-      `assets/po_minter.js`; run `npm install && npm run build` there to
-      regenerate) so yt-dlp clears the "confirm you're not a bot" wall without
-      cookies. PoTokenMinter.kt caches it 6 h and Engine attaches it via
-      `--extractor-args` to YouTube downloads, music sources and the match search.
-      Toggle in Ajustes (off by default). Verified minting + reuse on the emulator.
-- [ ] Switch NativeActivity → GameActivity for better lifecycle/IME
-- [ ] Per-ABI APK split (halves the ~65 MB) + `useLegacyPackaging`/strip tuning
+Feature-complete and in distribution prep. Shipped: the full touch UI (bottom nav,
+Inicio with Vídeo/Audio + options, Cola, Historial, Ajustes, onboarding); metadata
+cards and search; download options honoured over JNI; All-files storage with an
+in-app folder picker; persisted prefs + history; the share-to-Yoink intent; music
+import + auto-tagging + the manual tag panel + Artist/Album folders; SponsorBlock,
+trim, aria2c, PO-token minting; APK self-update from GitHub releases; and per-ABI
+APK splits. In progress: store listings (Obtainium + IzzyOnDroid) and the signed
+release pipeline. Intentionally out of scope on mobile: VR immersive handling and
+`.nfo` sidecars (headset / media-server workflows). Optional future work: migrating
+`NativeActivity` → `GameActivity` for better lifecycle/IME handling.

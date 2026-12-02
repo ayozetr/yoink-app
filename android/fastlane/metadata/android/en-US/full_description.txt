@@ -1,0 +1,18 @@
+Yoink downloads high-fidelity video and audio from roughly 1,800 sites, built on yt-dlp and ffmpeg. Paste a link, pick a format and quality, and download — with live progress and automatic music tagging. Nothing leaves your device except the download itself: no account, no telemetry, no ads.
+
+Downloading
+* Paste any link, or search YouTube and SoundCloud right from the input field.
+* Video up to 4K in MP4, MKV or WebM; audio in MP3, M4A, Opus, FLAC or WAV.
+* Pick the video codec, trim to a time range, and follow live speed and ETA, with cancel and retry.
+* Share a link to Yoink from any app.
+
+Music
+* Import from Spotify, Apple Music, TIDAL, Deezer or Amazon Music without an account — Yoink finds the closest match and tags it with the source metadata and cover art.
+* Auto-tag audio downloads (artist, album, cover) from Apple Music, Deezer or MusicBrainz.
+* Optional lyrics (LRCLIB), loudness normalization, and an Artist/Album folder layout.
+
+Queue and history
+* Download whole playlists and albums, queue many links at once, and retry failed items.
+* A local history with re-tagging, cover art and one-tap sharing.
+
+Yoink is free and open source (AGPL-3.0). The download engine is yt-dlp; ffmpeg merges the high-quality streams. Please only download content you have the right to.

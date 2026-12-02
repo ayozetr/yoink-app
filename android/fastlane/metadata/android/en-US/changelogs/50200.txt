@@ -1,0 +1,1 @@
+First Android release. Native Yoink for Android: download video and audio from 1,800+ sites, music import and tagging, playlists and queue, SponsorBlock, and a local history. Share a link from any app or paste it in.

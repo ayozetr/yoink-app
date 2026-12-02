@@ -146,8 +146,14 @@ Windows) is the focus.
   and a download archive.
 - **macOS build** — `yoink-core` and the ffmpeg build port cleanly; needs a Mac to
   build, sign and notarize. Would unblock re-adding Safari to the cookie sources.
-- **Android** — `yoink-core` compiles to Android natively; the work is a native
-  shell plus an ffmpeg/yt-dlp integration.
+- **Android release** — the native Android app is **built and feature-complete**:
+  it reuses the shared `yoink-ui` egui UI over
+  [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android)
+  (yt-dlp + Python + ffmpeg) through JNI, with a thin Kotlin shell and no backend
+  process (it does not use `yoink-core`; see
+  [`android/README.md`](../android/README.md)). What's left to ship it: wiring the
+  signed release pipeline (the keystore secrets) and the store listings — a
+  self-updating sideloaded APK, Obtainium, and IzzyOnDroid (F-Droid-compatible).
 - **Windows on ARM64 (native)** — the x64 build already runs on Snapdragon Win11
   via emulation; a native `aarch64-pc-windows-msvc` build is feasible and mostly
   needs an ARM64 runner and a `latest.json` entry.

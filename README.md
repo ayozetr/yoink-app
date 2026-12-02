@@ -1,7 +1,7 @@
 # Yoink Media Downloader
 
 [![Release](https://img.shields.io/github/v/release/ayozetr/yoink-app?label=release&color=7c3aed)](https://github.com/ayozetr/yoink-app/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-7c3aed)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-7c3aed)
 [![Downloads](https://img.shields.io/github/downloads/ayozetr/yoink-app/total.svg?color=7c3aed)](https://github.com/ayozetr/yoink-app/releases/latest)
 ![egui](https://img.shields.io/badge/UI-egui-7c3aed)
 ![Rust](https://img.shields.io/badge/Rust-native-7c3aed?logo=rust&logoColor=white)
@@ -9,12 +9,13 @@
 
 ![Yoink — the analyze view with the format and quality picker](docs/screenshot.png)
 
-Yoink is a local desktop application for downloading high-fidelity video and
-audio from roughly 1,800 sites. It provides a clean user interface over
+Yoink is a local application for downloading high-fidelity video and audio from
+roughly 1,800 sites, on the **desktop** (Linux and Windows) and on **Android**.
+It provides a clean user interface over
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/):
 paste a link (or an entire Spotify or YouTube playlist), choose a format, and
 download it with real previews, live progress and automatic music tagging.
-Nothing leaves the machine except the download itself — no account, no
+Nothing leaves the device except the download itself — no account, no
 telemetry, no cloud service.
 
 ## Features
@@ -61,11 +62,33 @@ telemetry, no cloud service.
 
 ## Installation
 
+### Desktop
+
 On **Linux**, download the AppImage from the
 [latest release](https://github.com/ayozetr/yoink-app/releases/latest), make it
 executable and run it. On **Windows**, download and run the installer (`.exe`)
 from the same release. The application is self-contained (no Python, yt-dlp or
 ffmpeg to install separately) and updates itself in place.
+
+### Android
+
+The Play Store bans yt-dlp-based apps, so Yoink for Android is distributed as a
+sideloaded APK that updates from GitHub releases — the same model as the desktop.
+Pick whichever you prefer:
+
+- **[Obtainium](https://github.com/ImranR98/Obtainium)** (recommended) — add the
+  app once and it tracks new releases for you. Use the deep link
+  `obtainium://add/https://github.com/ayozetr/yoink-app`, or in Obtainium paste
+  `https://github.com/ayozetr/yoink-app` as a GitHub source.
+- **[IzzyOnDroid](https://apt.izzysoft.de/fdroid/)** — a free-software repository
+  compatible with F-Droid clients (inclusion in progress).
+- **Direct APK** — download the `*-android-arm64.apk` (or your device's ABI) from
+  the [latest release](https://github.com/ayozetr/yoink-app/releases/latest) and
+  open it. The app checks for newer releases and can update itself in place.
+
+The APK bundles yt-dlp, Python and ffmpeg (via `youtubedl-android`), so there is
+nothing else to install. Each release is signed; the in-app updater verifies the
+signature before installing.
 
 ## Running from source
 
@@ -92,17 +115,26 @@ The full release process is documented in [`docs/releasing.md`](docs/releasing.m
 
 ## Architecture
 
-Yoink has two native Rust layers that communicate asynchronously: the egui
-desktop app and a local backend (`yoink-core`, built on axum) that drives
-`yt-dlp` and `ffmpeg`. The app spawns the backend on startup; metadata is fetched
-over REST (`POST /api/info`) and downloads stream live over a WebSocket
-(`/api/ws/download`).
+On the **desktop**, Yoink has two native Rust layers that communicate
+asynchronously: the egui app and a local backend (`yoink-core`, built on axum)
+that drives `yt-dlp` and `ffmpeg`. The app spawns the backend on startup;
+metadata is fetched over REST (`POST /api/info`) and downloads stream live over a
+WebSocket (`/api/ws/download`).
+
+On **Android**, the same egui UI runs natively: the screen logic and design
+system live in a shared `yoink-ui` crate, hosted by a thin Kotlin shell that
+drives [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android)
+(yt-dlp + Python + ffmpeg) over JNI — no backend process, no server.
 
 ```
+yoink-ui/                 # shared egui UI + engine trait (desktop re-exports it; Android renders it)
 desktop/                  # the native egui desktop app (yoink-desktop)
 └── src/                  # app.rs (UI + state), api.rs (backend client + self-update),
                           #   backend_proc.rs, deeplink.rs, theme.rs, i18n.rs, …
 backend-rs/               # native Rust backend (yoink-core); see AGENTS.md
+android/                  # the native Android app — see android/README.md
+├── rust/                 #   egui UI + JNI bridge (cdylib → libyoink_android.so)
+└── app/                  #   Gradle/Kotlin shell over youtubedl-android (Engine.kt, …)
 desktop-minter/           # yoink-minter: the hidden PO-token WebView helper
 extension/                # "Send to Yoink" (beta) browser extension (Firefox, Chromium)
 scripts/                  # build_ffmpeg.sh, build_core.py, build_egui_appimage.sh, …

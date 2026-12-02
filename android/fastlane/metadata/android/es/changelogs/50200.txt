@@ -1,0 +1,1 @@
+Primera versión para Android. Yoink nativo: descarga vídeo y audio de más de 1.800 webs, importación y etiquetado musical, listas y cola, SponsorBlock e historial local. Comparte un enlace desde cualquier app o pégalo.
