@@ -304,7 +304,7 @@ jobs:
           # Only attach the assets that were actually built (android APKs appear
           # only when the keystore secret is set).
           assets=()
-          for f in dist/Yoink_*_amd64.AppImage dist/Yoink_*_x64-setup.exe dist/Yoink_*.apk dist/Yoink_*.apk.sig dist/latest.json; do
+          for f in dist/Yoink_*_amd64.AppImage dist/Yoink_*_x64-setup.exe dist/Yoink_*.apk dist/latest.json; do
             [ -e "$f" ] && assets+=("$f")
           done
           gh release create "${GITHUB_REF_NAME}" \
