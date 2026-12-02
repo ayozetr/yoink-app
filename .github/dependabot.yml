@@ -1,8 +1,10 @@
 version: 2
 
 # Dependabot only opens PRs on their own branches; nothing merges without review.
-# The four Rust crates are independent (each has its own Cargo.lock), so each is
-# scanned on its own, and the Android app's Gradle/Kotlin dependencies
+# The Rust crates are scanned individually (each has its own Cargo.lock, except
+# yoink-ui's, which is gitignored since it is always built as a dependency), the
+# shared crates (yoink-ui/music/tag) included, and the Android app's Gradle/Kotlin
+# dependencies
 # (youtubedl-android, aria2c, …) are scanned too. yt-dlp stays owner-managed
 # (pinned in scripts/ and shipped as a standalone binary, not a cargo/gradle
 # dependency), bumped by hand. The browser extension has no package manifest
@@ -46,6 +48,35 @@ updates:
   # The Android app's native UI + JNI crate (its own Cargo.lock).
   - package-ecosystem: cargo
     directory: "/android/rust"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      cargo-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # The shared crates reused by the desktop and Android apps (path deps). yoink-ui
+  # has no committed Cargo.lock (gitignored); Dependabot still tracks its manifest.
+  - package-ecosystem: cargo
+    directory: "/yoink-ui"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      cargo-minor-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: cargo
+    directory: "/yoink-music"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      cargo-minor-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: cargo
+    directory: "/yoink-tag"
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
