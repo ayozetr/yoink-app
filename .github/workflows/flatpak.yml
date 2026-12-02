@@ -96,5 +96,7 @@ jobs:
         with:
           bundle: io.github.ayozetr.yoink.flatpak
           manifest-path: packaging/flatpak/ci-manifest.yml
-          cache-key: flatpak-builder-${{ github.sha }}
+          # No cache: restoring the flatpak repo onto the container's other
+          # filesystem throws "Invalid cross-device link" when it updates the SDK.
+          cache: false
           verbose: true
