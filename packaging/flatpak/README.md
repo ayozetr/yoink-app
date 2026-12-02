@@ -78,7 +78,7 @@ below are the same thing by hand.
 6. **Build and validate locally:**
    ```bash
    flatpak install flathub org.freedesktop.Sdk//24.08 org.freedesktop.Platform//24.08 \
-     org.freedesktop.Sdk.Extension.rust-stable//24.08 org.freedesktop.Platform.ffmpeg-full//24.08
+     org.freedesktop.Sdk.Extension.rust-nightly//24.08 org.freedesktop.Platform.ffmpeg-full//24.08
    flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.ayozetr.yoink.yml
    flatpak run io.github.ayozetr.yoink
    flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.ayozetr.yoink.yml

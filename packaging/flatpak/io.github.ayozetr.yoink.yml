@@ -9,7 +9,7 @@ runtime: org.freedesktop.Platform
 runtime-version: '24.08'
 sdk: org.freedesktop.Sdk
 sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.rust-nightly
 command: yoink-desktop
 
 finish-args:
@@ -64,7 +64,7 @@ modules:
   - name: yoink
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin
+      append-path: /usr/lib/sdk/rust-nightly/bin
       env:
         CARGO_HOME: /run/build/yoink/cargo
     build-commands:
