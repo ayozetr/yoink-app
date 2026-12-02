@@ -79,6 +79,8 @@ fi
 # (Arch, CachyOS, Fedora...) under Wayland. Every desktop that can run this
 # AppImage (glibc >= 2.35) has a libwayland at least as new, and GTK3 already
 # depends on it, so always use the host's.
+# First pass: deploy the app + GTK (the gtk plugin, fetched from master, now
+# re-bundles libwayland despite --exclude-library). No --output yet.
 "$TOOLS/linuxdeploy" \
   --appdir "$APPDIR" \
   --exclude-library 'libwayland-*' \
@@ -86,7 +88,14 @@ fi
   --desktop-file "$APPDIR/usr/share/applications/yoink.desktop" \
   --icon-file "$APPDIR/usr/share/icons/hicolor/512x512/apps/yoink.png" \
   "${EXTRA_LIBS[@]}" \
-  --plugin gtk \
+  --plugin gtk
+
+# Drop the libwayland the gtk plugin added (it must come from the host — see
+# above), then pack in a second pass WITHOUT the gtk plugin, so it isn't re-added.
+rm -f "$APPDIR"/usr/lib/libwayland-*
+"$TOOLS/linuxdeploy" \
+  --appdir "$APPDIR" \
+  --exclude-library 'libwayland-*' \
   --output appimage
 
 if compgen -G "$APPDIR/usr/lib/libwayland-*" >/dev/null; then
