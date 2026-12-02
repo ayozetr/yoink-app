@@ -195,7 +195,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "android/rust -> target"
-      - uses: android-actions/setup-android@v3
       # The minisign signer (same Tauri key format the other platforms use).
       - uses: taiki-e/install-action@v2
         with:
@@ -215,9 +214,15 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_BASE64 not set — skipping the Android APK build (no update assets for Android this release)."
           fi
 
-      - name: Install NDK
+      - name: Install the pinned NDK + SDK packages
         if: github.ref_type == 'tag' && steps.keystore.outputs.present == 'true'
-        run: sdkmanager --install "ndk;29.0.14206865" "platforms;android-35" "build-tools;35.0.0"
+        # Use the runner's pre-installed SDK and drive sdkmanager directly — the
+        # setup-android action trips over the obsolete "tools" package (same as
+        # the Android CI workflow does).
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "ndk;29.0.14206865" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build + sign the release APKs
         if: github.ref_type == 'tag' && steps.keystore.outputs.present == 'true'
@@ -227,8 +232,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/29.0.14206865
         run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
           VER="${GITHUB_REF_NAME#v}"
           ./gradlew --no-daemon assembleRelease -PyoinkVersion="$VER"
