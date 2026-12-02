@@ -25,7 +25,10 @@ const SYSTEM_FALLBACKS: &[&[&str]] = &[
     // color; drawn through epaint's color_fonts.
     &["/system/fonts/NotoColorEmoji.ttf"],
     &["/system/fonts/NotoColorEmojiFlags.ttf"],
-    &["/system/fonts/NotoSansCJK-Regular.ttc", "/system/fonts/DroidSansFallback.ttf"],
+    &[
+        "/system/fonts/NotoSansCJK-Regular.ttc",
+        "/system/fonts/DroidSansFallback.ttf",
+    ],
     &[
         "/system/fonts/NotoSansDevanagari-VF.ttf",
         "/system/fonts/NotoSansDevanagari-Regular.otf",
@@ -72,13 +75,11 @@ fn definitions() -> FontDefinitions {
         .or_default()
         .insert(0, "inter".to_owned());
     // A dedicated family for display titles.
-    fonts
-        .families
-        .insert(
-            FontFamily::Name("display".into()),
-            // Inter covers what Gloock lacks (Cyrillic and Greek titles).
-            vec!["gloock".to_owned(), "inter".to_owned()],
-        );
+    fonts.families.insert(
+        FontFamily::Name("display".into()),
+        // Inter covers what Gloock lacks (Cyrillic and Greek titles).
+        vec!["gloock".to_owned(), "inter".to_owned()],
+    );
     // Semibold emphasis, falling back to Inter for any missing glyph.
     fonts.families.insert(
         FontFamily::Name("semibold".into()),

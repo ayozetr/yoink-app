@@ -91,7 +91,8 @@ static SEARCH_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
 static HIST_THUMBS: Mutex<Vec<SearchThumb>> = Mutex::new(Vec::new());
 /// What Ajustes shows about the app and its yt-dlp, pushed from Kotlin:
 /// (app version, yt-dlp version, yt-dlp status).
-static ABOUT: Mutex<(String, String, String)> = Mutex::new((String::new(), String::new(), String::new()));
+static ABOUT: Mutex<(String, String, String)> =
+    Mutex::new((String::new(), String::new(), String::new()));
 /// The system's dark mode pushed from Kotlin: 0 unknown, 1 light, 2 dark.
 static SYSTEM_DARK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -153,14 +154,18 @@ impl DownloadEngine for JniEngine {
         call_engine_string("", "checkUpdate");
     }
     fn update_status(&self) -> String {
-        UPDATE_STATUS.lock().ok().and_then(|g| g.clone()).unwrap_or_default()
+        UPDATE_STATUS
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default()
     }
     fn take_update(&self) -> Option<String> {
         // UPDATE_INFO is "version␟url␟sig"; the banner only needs the version.
-        UPDATE_INFO
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(|s| s.split('\u{1f}').next().map(str::to_string)))
+        UPDATE_INFO.lock().ok().and_then(|g| {
+            g.as_ref()
+                .and_then(|s| s.split('\u{1f}').next().map(str::to_string))
+        })
     }
     fn install_update(&self) {
         call_engine_string("", "installUpdate");
@@ -186,8 +191,8 @@ impl DownloadEngine for JniEngine {
                 Some((a, t)) => (a.trim().to_string(), t.trim().to_string()),
                 None => (String::new(), query),
             };
-            let cands = block_on(yoink_tag::search_catalogue("auto", &artist, &title))
-                .unwrap_or_default();
+            let cands =
+                block_on(yoink_tag::search_catalogue("auto", &artist, &title)).unwrap_or_default();
             let results: Vec<TagResult> = cands
                 .into_iter()
                 .map(|c| TagResult {
@@ -215,7 +220,11 @@ impl DownloadEngine for JniEngine {
         call_engine_string(&format!("{id}\u{1f}{fields}"), "tagApply");
     }
     fn take_onboarding(&self) -> bool {
-        ONBOARDING.lock().ok().and_then(|mut g| g.take()).unwrap_or(false)
+        ONBOARDING
+            .lock()
+            .ok()
+            .and_then(|mut g| g.take())
+            .unwrap_or(false)
     }
     fn onboard_notifications(&self) {
         call_engine_string("", "onboardNotifications");
@@ -242,7 +251,10 @@ impl DownloadEngine for JniEngine {
         call_engine_string(&format!("{source}\u{1f}{query}"), "search");
     }
     fn take_search_thumbs(&self) -> Vec<SearchThumb> {
-        SEARCH_THUMBS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+        SEARCH_THUMBS
+            .lock()
+            .map(|mut v| std::mem::take(&mut *v))
+            .unwrap_or_default()
     }
     fn system_dark(&self) -> Option<bool> {
         match SYSTEM_DARK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -270,7 +282,10 @@ impl DownloadEngine for JniEngine {
         call_engine_string(key, "historyThumb");
     }
     fn take_thumbs(&self) -> Vec<SearchThumb> {
-        HIST_THUMBS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+        HIST_THUMBS
+            .lock()
+            .map(|mut v| std::mem::take(&mut *v))
+            .unwrap_or_default()
     }
     fn app_version(&self) -> String {
         ABOUT.lock().map(|a| a.0.clone()).unwrap_or_default()
@@ -495,7 +510,10 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeInfo<'l>(
     has_lossless: jboolean,
 ) {
     let title: String = env.get_string(&title).map(Into::into).unwrap_or_default();
-    let uploader: String = env.get_string(&uploader).map(Into::into).unwrap_or_default();
+    let uploader: String = env
+        .get_string(&uploader)
+        .map(Into::into)
+        .unwrap_or_default();
     let result = if ok != 0 {
         Ok(VideoInfo {
             title: plain_letters(&title),
@@ -559,7 +577,9 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistory<'l>(
     else {
         return;
     };
-    let str_of = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let str_of = |v: &serde_json::Value, k: &str| {
+        v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+    };
     let entries: Vec<HistoryEntry> = items
         .iter()
         .map(|v| HistoryEntry {
@@ -625,7 +645,8 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAbout<'l>(
     ytdlp: JString<'l>,
     status: JString<'l>,
 ) {
-    let mut g = |s: &JString<'l>| -> String { env.get_string(s).map(Into::into).unwrap_or_default() };
+    let mut g =
+        |s: &JString<'l>| -> String { env.get_string(s).map(Into::into).unwrap_or_default() };
     let about = (g(&app), g(&ytdlp), g(&status));
     if let Ok(mut a) = ABOUT.lock() {
         *a = about;
@@ -643,7 +664,10 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSystemDark(
     _class: JClass,
     dark: jboolean,
 ) {
-    SYSTEM_DARK.store(if dark != 0 { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    SYSTEM_DARK.store(
+        if dark != 0 { 2 } else { 1 },
+        std::sync::atomic::Ordering::Relaxed,
+    );
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
     }
@@ -665,7 +689,9 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeQueue<'l>(
     else {
         return;
     };
-    let str_of = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let str_of = |v: &serde_json::Value, k: &str| {
+        v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+    };
     let flag = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
     let items: Vec<QueueItem> = list
         .iter()
@@ -939,7 +965,11 @@ fn run_autotag(
             .to_string_lossy()
             .into_owned();
         }
-        let label = if ca.is_empty() { ct } else { format!("{ca} - {ct}") };
+        let label = if ca.is_empty() {
+            ct
+        } else {
+            format!("{ca} - {ct}")
+        };
         // Where the file is now, for the history (it may have moved).
         format!("{label}\u{1f}{final_path}")
     })
@@ -961,7 +991,10 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
 ) -> jni::sys::jstring {
     let path: String = env.get_string(&path).map(Into::into).unwrap_or_default();
     let source: String = env.get_string(&source).map(Into::into).unwrap_or_default();
-    let download_dir: String = env.get_string(&download_dir).map(Into::into).unwrap_or_default();
+    let download_dir: String = env
+        .get_string(&download_dir)
+        .map(Into::into)
+        .unwrap_or_default();
     if path.is_empty() {
         // Return an empty string, not null — the Kotlin decl is non-null.
         return env
@@ -974,7 +1007,13 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
     } else {
         source
     };
-    let status = run_autotag(&path, &source, want_lyrics != 0, music_folders != 0, &download_dir);
+    let status = run_autotag(
+        &path,
+        &source,
+        want_lyrics != 0,
+        music_folders != 0,
+        &download_dir,
+    );
     match env.new_string(status) {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -1031,11 +1070,15 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeBestMatch<'l>(
     artists: JString<'l>,
     duration_ms: jlong,
 ) -> jni::sys::jstring {
-    let json: String = env.get_string(&entries_json).map(Into::into).unwrap_or_default();
+    let json: String = env
+        .get_string(&entries_json)
+        .map(Into::into)
+        .unwrap_or_default();
     let title: String = env.get_string(&title).map(Into::into).unwrap_or_default();
     let artists: String = env.get_string(&artists).map(Into::into).unwrap_or_default();
     let dur = (duration_ms > 0).then_some(duration_ms);
-    let url = yoink_music::matching::best_match_url(&json, &title, &artists, dur).unwrap_or_default();
+    let url =
+        yoink_music::matching::best_match_url(&json, &title, &artists, dur).unwrap_or_default();
     env.new_string(url)
         .map(JString::into_raw)
         .unwrap_or(std::ptr::null_mut())
@@ -1182,7 +1225,10 @@ fn is_newer(a: &str, b: &str) -> bool {
     };
     let (a, b) = (parse(a), parse(b));
     for i in 0..a.len().max(b.len()) {
-        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        let (x, y) = (
+            a.get(i).copied().unwrap_or(0),
+            b.get(i).copied().unwrap_or(0),
+        );
         if x != y {
             return x > y;
         }
@@ -1242,7 +1288,8 @@ async fn check_update(current: &str, abi: &str) -> String {
     let plat = v.get("platforms").and_then(|p| p.get(&target));
     let (Some(url), Some(sig)) = (
         plat.and_then(|p| p.get("url")).and_then(|x| x.as_str()),
-        plat.and_then(|p| p.get("signature")).and_then(|x| x.as_str()),
+        plat.and_then(|p| p.get("signature"))
+            .and_then(|x| x.as_str()),
     ) else {
         return String::new();
     };
@@ -1271,7 +1318,14 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeCheckUpdate<'l>(
     // Record the outcome for the Settings update row, then wake the UI either way
     // so "Comprobando…" settles into "al día" or the new-version note.
     if let Ok(mut s) = UPDATE_STATUS.lock() {
-        *s = Some(if info.is_empty() { "uptodate" } else { "available" }.to_string());
+        *s = Some(
+            if info.is_empty() {
+                "uptodate"
+            } else {
+                "available"
+            }
+            .to_string(),
+        );
     }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
@@ -1318,7 +1372,10 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeVerifyApk<'l>(
     signature: JString<'l>,
 ) -> jboolean {
     let path: String = env.get_string(&path).map(Into::into).unwrap_or_default();
-    let signature: String = env.get_string(&signature).map(Into::into).unwrap_or_default();
+    let signature: String = env
+        .get_string(&signature)
+        .map(Into::into)
+        .unwrap_or_default();
     (!path.is_empty() && !signature.is_empty() && verify_apk_signature(&path, &signature))
         as jboolean
 }

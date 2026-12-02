@@ -27,7 +27,9 @@ pub fn add_system_fallbacks(fonts: &mut FontDefinitions, candidates: &[&[&str]])
             continue;
         };
         let name = format!("system:{path}");
-        fonts.font_data.insert(name.clone(), Arc::new(FontData::from_owned(bytes)));
+        fonts
+            .font_data
+            .insert(name.clone(), Arc::new(FontData::from_owned(bytes)));
         added.push(name);
     }
     if added.is_empty() {

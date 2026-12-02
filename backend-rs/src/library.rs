@@ -26,7 +26,8 @@ pub fn organize_music_library(
     download_root: &Path,
     nfo_sidecars: bool,
 ) -> PathBuf {
-    let target = yoink_tag::library::organize_into_library(path, artist, album, stem, download_root);
+    let target =
+        yoink_tag::library::organize_into_library(path, artist, album, stem, download_root);
     // The .nfo sidecars only when the file actually moved into a new folder.
     if nfo_sidecars && target.as_path() != path {
         if let Some(folder) = target.parent() {

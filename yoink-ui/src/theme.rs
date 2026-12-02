@@ -133,7 +133,10 @@ pub fn apply(ctx: &egui::Context, dark: bool, heading_family: FontFamily) {
 
         use egui::{FontFamily::Proportional, FontId, TextStyle};
         style.text_styles = [
-            (TextStyle::Heading, FontId::new(24.0, heading_family.clone())),
+            (
+                TextStyle::Heading,
+                FontId::new(24.0, heading_family.clone()),
+            ),
             (TextStyle::Body, FontId::new(15.0, Proportional)),
             (TextStyle::Button, FontId::new(15.0, Proportional)),
             (TextStyle::Small, FontId::new(12.0, Proportional)),

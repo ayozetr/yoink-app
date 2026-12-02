@@ -51,7 +51,10 @@ const SYSTEM_FALLBACKS: &[&[&str]] = &[
         "/System/Library/Fonts/PingFang.ttc",
     ],
     // Windows has no single CJK face: Japanese and Korean come separately.
-    &["C:\\Windows\\Fonts\\YuGothM.ttc", "C:\\Windows\\Fonts\\meiryo.ttc"],
+    &[
+        "C:\\Windows\\Fonts\\YuGothM.ttc",
+        "C:\\Windows\\Fonts\\meiryo.ttc",
+    ],
     &["C:\\Windows\\Fonts\\malgun.ttf"],
     &[
         "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",

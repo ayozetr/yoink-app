@@ -63,7 +63,10 @@ pub enum QueueState {
 impl QueueState {
     /// Finished one way or another (done, failed or canceled).
     pub fn finished(self) -> bool {
-        matches!(self, QueueState::Done | QueueState::Failed | QueueState::Canceled)
+        matches!(
+            self,
+            QueueState::Done | QueueState::Failed | QueueState::Canceled
+        )
     }
 }
 

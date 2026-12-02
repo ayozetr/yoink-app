@@ -198,8 +198,9 @@ pub async fn resolve(url: &str) -> Result<MusicImportInfo, String> {
 /// failure. Keeps serde_json on this side of the boundary.
 pub async fn resolve_json(url: &str) -> String {
     match resolve(url).await {
-        Ok(info) => serde_json::to_string(&info)
-            .unwrap_or_else(|_| r#"{"error":"serialize"}"#.to_string()),
+        Ok(info) => {
+            serde_json::to_string(&info).unwrap_or_else(|_| r#"{"error":"serialize"}"#.to_string())
+        }
         Err(e) => serde_json::json!({ "error": e }).to_string(),
     }
 }

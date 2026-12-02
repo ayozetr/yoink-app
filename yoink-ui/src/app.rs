@@ -368,7 +368,12 @@ impl YoinkApp {
             b(self.music_folders).to_string(),
             b(self.fetch_lyrics).to_string(),
             b(self.check_updates).to_string(),
-            if self.lang_system { "system" } else { self.lang.code() }.to_string(),
+            if self.lang_system {
+                "system"
+            } else {
+                self.lang.code()
+            }
+            .to_string(),
             b(self.po_token).to_string(),
             self.normalize_lufs.to_string(),
             b(self.notifications).to_string(),
@@ -536,7 +541,11 @@ impl YoinkApp {
                 tl(self.lang, "notif.diwali_title"),
                 tl(self.lang, "notif.diwali_body"),
                 // Also greet on the Lunar New Year (Chinese 春节 / Korean 설날)…
-                if self.lang == Lang::Zh || self.lang == Lang::Ko { "1" } else { "0" },
+                if self.lang == Lang::Zh || self.lang == Lang::Ko {
+                    "1"
+                } else {
+                    "0"
+                },
                 // …and on Diwali (Hindi).
                 if self.lang == Lang::Hi { "1" } else { "0" },
                 tl(self.lang, "notif.downloading"),
@@ -680,8 +689,8 @@ impl YoinkApp {
                         // The active tab's icon sits in an accent pill, the label
                         // below it; both states share the margin so the row doesn't
                         // jump. The whole column is the tap target.
-                        let mut frame = egui::Frame::default()
-                            .inner_margin(egui::Margin::symmetric(18, 4));
+                        let mut frame =
+                            egui::Frame::default().inner_margin(egui::Margin::symmetric(18, 4));
                         if selected {
                             frame = frame
                                 .fill(accent.gamma_multiply(0.16))
@@ -738,37 +747,37 @@ impl YoinkApp {
             ui.ctx().request_repaint();
         }
         let scroll_out = scroll.show(ui, |ui| {
-                ui.add_space(6.0 + (1.0 - eased) * 10.0);
-                // A side gutter on phones; centered and width-capped on wide
-                // screens so lines and the thumbnail don't stretch edge to edge.
-                let avail = ui.available_width();
-                let col = (avail - side_gutter * 2.0).clamp(0.0, CONTENT_MAX_WIDTH);
-                let margin = ((avail - col) * 0.5).max(0.0);
-                ui.scope(|ui| {
-                    ui.multiply_opacity(eased);
-                    ui.horizontal(|ui| {
-                        ui.add_space(margin);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(col);
-                            if let Some((title_key, body)) = self.legal {
-                                self.legal_view(ui, title_key, body);
-                            } else if self.browse.is_some() {
-                                self.folder_browser(ui, engine);
-                            } else if self.tag_panel.is_some() {
-                                self.tag_view(ui, engine);
-                            } else {
-                                match self.tab {
-                                    Tab::Inicio => self.inicio(ui, engine),
-                                    Tab::Cola => self.cola(ui, engine),
-                                    Tab::Historial => self.historial(ui, engine),
-                                    Tab::Ajustes => self.ajustes(ui, engine),
-                                }
+            ui.add_space(6.0 + (1.0 - eased) * 10.0);
+            // A side gutter on phones; centered and width-capped on wide
+            // screens so lines and the thumbnail don't stretch edge to edge.
+            let avail = ui.available_width();
+            let col = (avail - side_gutter * 2.0).clamp(0.0, CONTENT_MAX_WIDTH);
+            let margin = ((avail - col) * 0.5).max(0.0);
+            ui.scope(|ui| {
+                ui.multiply_opacity(eased);
+                ui.horizontal(|ui| {
+                    ui.add_space(margin);
+                    ui.vertical(|ui| {
+                        ui.set_max_width(col);
+                        if let Some((title_key, body)) = self.legal {
+                            self.legal_view(ui, title_key, body);
+                        } else if self.browse.is_some() {
+                            self.folder_browser(ui, engine);
+                        } else if self.tag_panel.is_some() {
+                            self.tag_view(ui, engine);
+                        } else {
+                            match self.tab {
+                                Tab::Inicio => self.inicio(ui, engine),
+                                Tab::Cola => self.cola(ui, engine),
+                                Tab::Historial => self.historial(ui, engine),
+                                Tab::Ajustes => self.ajustes(ui, engine),
                             }
-                        });
+                        }
                     });
                 });
-                ui.add_space(12.0);
             });
+            ui.add_space(12.0);
+        });
 
         // Dismiss an open ComboBox popup (e.g. the language picker) as soon as the
         // page is scrolled, so it doesn't stay pinned to the top while you move
@@ -850,7 +859,8 @@ impl YoinkApp {
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let action = egui::Button::new(
-                                RichText::new(tl(self.lang, "m.update.action")).color(pal.accent_fg),
+                                RichText::new(tl(self.lang, "m.update.action"))
+                                    .color(pal.accent_fg),
                             )
                             .fill(pal.accent)
                             .corner_radius(egui::CornerRadius::same(8));
@@ -925,7 +935,9 @@ impl YoinkApp {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 ui.add(crate::icons::img("check", 18.0, pal.accent));
-                                ui.label(RichText::new(tl(self.lang, "m.cola.added")).color(pal.fg));
+                                ui.label(
+                                    RichText::new(tl(self.lang, "m.cola.added")).color(pal.fg),
+                                );
                             });
                         });
                     ui.ctx().request_repaint_after(Duration::from_millis(250));
@@ -1009,7 +1021,11 @@ impl YoinkApp {
         // MP4 + H.264 video, 320 kbps MP3 audio) suit most downloads, so the
         // common path is just pick Vídeo/Audio and hit Descargar.
         ui.add_space(6.0);
-        let chevron = if self.show_advanced { "chevron-up" } else { "chevron-down" };
+        let chevron = if self.show_advanced {
+            "chevron-up"
+        } else {
+            "chevron-down"
+        };
         if ui
             .add_sized(
                 egui::vec2(ui.available_width(), 34.0),
@@ -1039,7 +1055,12 @@ impl YoinkApp {
                     // (it never starts with a digit) to the current language's
                     // label, so a saved "Mejor" shows translated in English.
                     let qbest = tl(self.lang, "quality.best");
-                    if !self.video_quality.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                    if !self
+                        .video_quality
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_digit())
+                    {
                         self.video_quality = qbest.to_string();
                     }
                     combo_row(
@@ -1074,7 +1095,11 @@ impl YoinkApp {
                         toggle_row(ui, tl(self.lang, "field.subs"), &mut self.embed_subs);
                     }
                     if has_chapters {
-                        toggle_row(ui, tl(self.lang, "field.chapters"), &mut self.embed_chapters);
+                        toggle_row(
+                            ui,
+                            tl(self.lang, "field.chapters"),
+                            &mut self.embed_chapters,
+                        );
                     }
                 }
                 Kind::Audio => {
@@ -1150,7 +1175,9 @@ impl YoinkApp {
             .add_sized(
                 full,
                 egui::Button::new(
-                    RichText::new(tl(self.lang, "action.download")).color(Color32::WHITE).strong(),
+                    RichText::new(tl(self.lang, "action.download"))
+                        .color(Color32::WHITE)
+                        .strong(),
                 )
                 .fill(accent),
             )
@@ -1229,9 +1256,13 @@ impl YoinkApp {
 
         // Source toggle, the same control as Video / Audio.
         let prev_source = self.search_source.clone();
-        if let Some(youtube) =
-            segmented(ui, self.search_source == "youtube", "YouTube", "SoundCloud", self.dark)
-        {
+        if let Some(youtube) = segmented(
+            ui,
+            self.search_source == "youtube",
+            "YouTube",
+            "SoundCloud",
+            self.dark,
+        ) {
             self.search_source = if youtube { "youtube" } else { "soundcloud" }.to_string();
         }
         if self.search_source != prev_source {
@@ -1262,7 +1293,8 @@ impl YoinkApp {
         for (url, w, h, rgba) in engine.take_search_thumbs() {
             // A thumbnail of an older search has no hit to go with any more.
             if self.search_hits.iter().any(|hit| hit.url == url) {
-                let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                let image =
+                    egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
                 let tex = ui.ctx().load_texture(
                     format!("yoink-search-{url}"),
                     image,
@@ -1306,7 +1338,10 @@ impl YoinkApp {
                                 ui.painter().rect_filled(rect, radius, pal.surface_hi);
                                 crate::icons::img("queue", 22.0, pal.fg_dim).paint_at(
                                     ui,
-                                    egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 22.0)),
+                                    egui::Rect::from_center_size(
+                                        rect.center(),
+                                        egui::vec2(22.0, 22.0),
+                                    ),
                                 );
                             }
                         }
@@ -1374,8 +1409,10 @@ impl YoinkApp {
     /// a spinner while analyzing, the resolved title + uploader · duration once
     /// ready, or a short error.
     fn info_card(&self, ui: &mut egui::Ui) {
-        let has_content =
-            self.analyzing || self.info.is_some() || self.info_error.is_some() || self.thumbnail.is_some();
+        let has_content = self.analyzing
+            || self.info.is_some()
+            || self.info_error.is_some()
+            || self.thumbnail.is_some();
         if !has_content {
             return;
         }
@@ -1383,7 +1420,11 @@ impl YoinkApp {
         // badge over the corner, then the title and the channel below.
         const RADIUS: u8 = 14;
         let pal = crate::theme::palette(self.dark);
-        let duration = self.info.as_ref().map(|i| i.duration.as_str()).unwrap_or("");
+        let duration = self
+            .info
+            .as_ref()
+            .map(|i| i.duration.as_str())
+            .unwrap_or("");
         egui::Frame::new()
             .fill(pal.surface)
             .stroke(egui::Stroke::new(1.0, pal.line))
@@ -1395,7 +1436,11 @@ impl YoinkApp {
                 if let Some(tex) = &self.thumbnail {
                     let avail = ui.available_width();
                     let size = tex.size_vec2();
-                    let aspect = if size.x > 0.0 { size.y / size.x } else { 9.0 / 16.0 };
+                    let aspect = if size.x > 0.0 {
+                        size.y / size.x
+                    } else {
+                        9.0 / 16.0
+                    };
                     // Cap the height to a fraction of the window so a short or
                     // landscape layout keeps the options visible; a capped image
                     // sits centred on a dark band of the full width.
@@ -1418,7 +1463,11 @@ impl YoinkApp {
                     }
                     let img = egui::Rect::from_center_size(band.center(), egui::vec2(w, h));
                     egui::Image::new(egui::load::SizedTexture::new(tex.id(), img.size()))
-                        .corner_radius(if w < avail - 0.5 { egui::CornerRadius::ZERO } else { top })
+                        .corner_radius(if w < avail - 0.5 {
+                            egui::CornerRadius::ZERO
+                        } else {
+                            top
+                        })
                         .paint_at(ui, img);
                     if !duration.is_empty() {
                         let p = ui.painter();
@@ -1432,7 +1481,11 @@ impl YoinkApp {
                             band.right_bottom() - galley.size() - pad * 2.0 - egui::vec2(8.0, 8.0),
                             galley.size() + pad * 2.0,
                         );
-                        p.rect_filled(badge, egui::CornerRadius::same(6), Color32::from_black_alpha(190));
+                        p.rect_filled(
+                            badge,
+                            egui::CornerRadius::same(6),
+                            Color32::from_black_alpha(190),
+                        );
                         p.galley(badge.min + pad, galley, Color32::WHITE);
                     }
                 }
@@ -1499,7 +1552,11 @@ impl YoinkApp {
             ui.vertical_centered(|ui| {
                 ui.add(crate::icons::img("queue", 40.0, pal.fg_dim));
                 ui.add_space(12.0);
-                ui.label(RichText::new(tl(self.lang, "cola.empty")).size(16.0).color(pal.fg));
+                ui.label(
+                    RichText::new(tl(self.lang, "cola.empty"))
+                        .size(16.0)
+                        .color(pal.fg),
+                );
                 ui.add_space(4.0);
                 ui.label(RichText::new(tl(self.lang, "m.cola.empty_sub")).color(pal.fg_dim));
             });
@@ -1511,13 +1568,19 @@ impl YoinkApp {
         }
 
         // Summary: running · waiting · done, and clear the finished ones.
-        let running = items.iter().filter(|i| matches!(i.state, S::Running | S::Processing)).count();
+        let running = items
+            .iter()
+            .filter(|i| matches!(i.state, S::Running | S::Processing))
+            .count();
         let waiting = items.iter().filter(|i| i.state == S::Queued).count();
         let done = items.iter().filter(|i| i.state == S::Done).count();
         let finished = items.iter().filter(|i| i.state.finished()).count();
         let mut parts = Vec::new();
         if running > 0 {
-            parts.push(format!("{running} {}", tl(self.lang, "cola.running").to_lowercase()));
+            parts.push(format!(
+                "{running} {}",
+                tl(self.lang, "cola.running").to_lowercase()
+            ));
         }
         if waiting > 0 {
             parts.push(format!("{waiting} {}", tl(self.lang, "cola.queued")));
@@ -1525,7 +1588,10 @@ impl YoinkApp {
         if done > 0 {
             parts.push(format!("{done} {}", tl(self.lang, "cola.completed_n")));
         }
-        for (state, key) in [(S::Failed, "m.cola.failed"), (S::Canceled, "m.cola.canceled")] {
+        for (state, key) in [
+            (S::Failed, "m.cola.failed"),
+            (S::Canceled, "m.cola.canceled"),
+        ] {
             let n = items.iter().filter(|i| i.state == state).count();
             if n > 0 {
                 parts.push(format!("{n} {}", tl(self.lang, key).to_lowercase()));
@@ -1547,7 +1613,14 @@ impl YoinkApp {
                     let now = ui.input(|i| i.time);
                     let armed = self.clear_armed_at.is_some_and(|t| now - t < 3.0);
                     let color = if armed { pal.err } else { pal.fg_dim };
-                    let tip = tl(self.lang, if armed { "cola.clear_confirm" } else { "cola.clear_done" });
+                    let tip = tl(
+                        self.lang,
+                        if armed {
+                            "cola.clear_confirm"
+                        } else {
+                            "cola.clear_done"
+                        },
+                    );
                     let r = ui
                         .add(
                             egui::Button::image(crate::icons::img("trash", 18.0, color))
@@ -1565,7 +1638,8 @@ impl YoinkApp {
                     }
                     if armed {
                         // Re-evaluate the arm timeout even without other input.
-                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(400));
                     }
                     ui.add_space(6.0);
                 }
@@ -1608,7 +1682,10 @@ impl YoinkApp {
                                 ui,
                                 egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0)),
                             );
-                            if item.has_thumb && ui.is_rect_visible(rect) && self.thumbs_asked.insert(key.clone()) {
+                            if item.has_thumb
+                                && ui.is_rect_visible(rect)
+                                && self.thumbs_asked.insert(key.clone())
+                            {
                                 engine.request_thumb(&key);
                             }
                         }
@@ -1647,7 +1724,10 @@ impl YoinkApp {
                             job.wrap.max_rows = 2;
                             ui.label(job);
                             let (status, color) = self.queue_status(item, &pal);
-                            ui.add(egui::Label::new(RichText::new(status).size(12.5).color(color)).truncate());
+                            ui.add(
+                                egui::Label::new(RichText::new(status).size(12.5).color(color))
+                                    .truncate(),
+                            );
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let icon_btn = |ui: &mut egui::Ui, icon: &str, color: Color32| {
@@ -1680,8 +1760,10 @@ impl YoinkApp {
                     // A slim progress bar under a running / processing download.
                     if matches!(item.state, S::Running | S::Processing) {
                         ui.add_space(8.0);
-                        let (bar, _) =
-                            ui.allocate_exact_size(egui::vec2(ui.available_width(), 5.0), Sense::hover());
+                        let (bar, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 5.0),
+                            Sense::hover(),
+                        );
                         let p = ui.painter();
                         p.rect_filled(bar, egui::CornerRadius::same(3), pal.surface_hi);
                         let indeterminate = item.state == S::Processing
@@ -1730,7 +1812,11 @@ impl YoinkApp {
     }
 
     /// A queue item's status line and its colour.
-    fn queue_status(&self, item: &crate::engine::QueueItem, pal: &crate::theme::Palette) -> (String, Color32) {
+    fn queue_status(
+        &self,
+        item: &crate::engine::QueueItem,
+        pal: &crate::theme::Palette,
+    ) -> (String, Color32) {
         use crate::engine::QueueState as S;
         let step = |code: &str| -> Option<&str> {
             Some(match code {
@@ -1760,7 +1846,9 @@ impl YoinkApp {
                 (parts.join(" · "), pal.fg_dim)
             }
             S::Processing => (
-                step(&item.detail).unwrap_or(tl(self.lang, "progress.processing")).to_string(),
+                step(&item.detail)
+                    .unwrap_or(tl(self.lang, "progress.processing"))
+                    .to_string(),
                 pal.fg_dim,
             ),
             S::Done => (tl(self.lang, "inicio.downloaded").to_string(), pal.ok),
@@ -1780,7 +1868,11 @@ impl YoinkApp {
     fn take_card_thumbs(&mut self, ui: &egui::Ui, engine: &dyn DownloadEngine) {
         for (key, w, h, rgba) in engine.take_thumbs() {
             let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-            let tex = ui.ctx().load_texture(format!("yoink-card-{key}"), image, egui::TextureOptions::LINEAR);
+            let tex = ui.ctx().load_texture(
+                format!("yoink-card-{key}"),
+                image,
+                egui::TextureOptions::LINEAR,
+            );
             self.card_thumbs.insert(key, tex);
         }
     }
@@ -1796,7 +1888,11 @@ impl YoinkApp {
             ui.vertical_centered(|ui| {
                 ui.add(crate::icons::img("history", 40.0, pal.fg_dim));
                 ui.add_space(12.0);
-                ui.label(RichText::new(tl(self.lang, "hist.empty")).size(16.0).color(pal.fg));
+                ui.label(
+                    RichText::new(tl(self.lang, "hist.empty"))
+                        .size(16.0)
+                        .color(pal.fg),
+                );
                 ui.add_space(4.0);
                 ui.label(RichText::new(tl(self.lang, "m.hist.empty_sub")).color(pal.fg_dim));
             });
@@ -1835,7 +1931,14 @@ impl YoinkApp {
                     let now = ui.input(|i| i.time);
                     let armed = self.hist_clear_armed_at.is_some_and(|t| now - t < 3.0);
                     let color = if armed { pal.err } else { pal.fg_dim };
-                    let tip = tl(self.lang, if armed { "hist.clear_confirm" } else { "action.clear" });
+                    let tip = tl(
+                        self.lang,
+                        if armed {
+                            "hist.clear_confirm"
+                        } else {
+                            "action.clear"
+                        },
+                    );
                     let r = ui
                         .add(
                             egui::Button::image(crate::icons::img("trash", 18.0, color))
@@ -1853,7 +1956,8 @@ impl YoinkApp {
                         }
                     }
                     if armed {
-                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(400));
                     }
                     ui.add_space(6.0);
                 }
@@ -1863,9 +1967,13 @@ impl YoinkApp {
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.label(
-                            RichText::new(format!("{} {}", entries.len(), tl(self.lang, "hist.downloads")))
-                                .size(13.0)
-                                .color(pal.fg_dim),
+                            RichText::new(format!(
+                                "{} {}",
+                                entries.len(),
+                                tl(self.lang, "hist.downloads")
+                            ))
+                            .size(13.0)
+                            .color(pal.fg_dim),
                         );
                     },
                 );
@@ -1921,116 +2029,168 @@ impl YoinkApp {
             // The card senses taps below its actions (UiBuilder::sense), so a tap
             // anywhere but on an action opens / closes it.
             let card = ui.scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
-            egui::Frame::new()
-                .fill(pal.surface)
-                .stroke(egui::Stroke::new(1.0, if open { pal.accent.gamma_multiply(0.6) } else { pal.line }))
-                .corner_radius(egui::CornerRadius::same(12))
-                .inner_margin(egui::Margin::same(8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    // Text here isn't selectable, so a tap reaches the card.
-                    ui.style_mut().interaction.selectable_labels = false;
-                    ui.horizontal(|ui| {
-                        // The thumbnail, asked for once it scrolls into view; the
-                        // kind's icon until it arrives (or when there is none).
-                        let size = egui::vec2(96.0, 54.0);
-                        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                        let radius = egui::CornerRadius::same(8);
-                        let key = format!("h:{}", e.id);
-                        if let Some(tex) = self.card_thumbs.get(&key) {
-                            paint_cover(ui, tex, rect, radius);
+                egui::Frame::new()
+                    .fill(pal.surface)
+                    .stroke(egui::Stroke::new(
+                        1.0,
+                        if open {
+                            pal.accent.gamma_multiply(0.6)
                         } else {
-                            ui.painter().rect_filled(rect, radius, pal.surface_hi);
-                            // An entry from before kinds were recorded gets neither.
-                            let icon = if e.url.is_empty() {
-                                "history"
-                            } else if e.audio {
-                                "music"
+                            pal.line
+                        },
+                    ))
+                    .corner_radius(egui::CornerRadius::same(12))
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        // Text here isn't selectable, so a tap reaches the card.
+                        ui.style_mut().interaction.selectable_labels = false;
+                        ui.horizontal(|ui| {
+                            // The thumbnail, asked for once it scrolls into view; the
+                            // kind's icon until it arrives (or when there is none).
+                            let size = egui::vec2(96.0, 54.0);
+                            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                            let radius = egui::CornerRadius::same(8);
+                            let key = format!("h:{}", e.id);
+                            if let Some(tex) = self.card_thumbs.get(&key) {
+                                paint_cover(ui, tex, rect, radius);
                             } else {
-                                "video"
-                            };
-                            crate::icons::img(icon, 22.0, pal.fg_dim).paint_at(
-                                ui,
-                                egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 22.0)),
-                            );
-                            if e.has_thumb
-                                && ui.is_rect_visible(rect)
-                                && self.thumbs_asked.insert(key.clone())
-                            {
-                                engine.request_thumb(&key);
+                                ui.painter().rect_filled(rect, radius, pal.surface_hi);
+                                // An entry from before kinds were recorded gets neither.
+                                let icon = if e.url.is_empty() {
+                                    "history"
+                                } else if e.audio {
+                                    "music"
+                                } else {
+                                    "video"
+                                };
+                                crate::icons::img(icon, 22.0, pal.fg_dim).paint_at(
+                                    ui,
+                                    egui::Rect::from_center_size(
+                                        rect.center(),
+                                        egui::vec2(22.0, 22.0),
+                                    ),
+                                );
+                                if e.has_thumb
+                                    && ui.is_rect_visible(rect)
+                                    && self.thumbs_asked.insert(key.clone())
+                                {
+                                    engine.request_thumb(&key);
+                                }
                             }
-                        }
-                        ui.add_space(4.0);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 3.0;
-                            let mut job = egui::text::LayoutJob::simple(
-                                e.title.clone(),
-                                egui::FontId::proportional(14.5),
-                                pal.fg,
-                                ui.available_width(),
-                            );
-                            job.wrap.max_rows = 2;
-                            ui.label(job);
-                            let mut meta: Vec<String> = Vec::new();
-                            if !e.uploader.is_empty() {
-                                meta.push(e.uploader.clone());
-                            }
-                            if !e.format.is_empty() {
-                                meta.push(e.format.to_uppercase());
-                            }
-                            if e.size > 0 {
-                                meta.push(human_size(e.size));
-                            }
-                            if !meta.is_empty() {
-                                ui.add(egui::Label::new(RichText::new(meta.join(" · ")).size(12.5).color(pal.fg_dim)).truncate());
-                            }
-                            if !e.file_exists && !e.url.is_empty() {
-                                ui.label(RichText::new(tl(self.lang, "m.hist.missing")).size(12.0).color(pal.err));
-                            } else if !e.when.is_empty() {
-                                ui.label(RichText::new(&e.when).size(12.0).color(pal.fg_dim));
-                            }
+                            ui.add_space(4.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 3.0;
+                                let mut job = egui::text::LayoutJob::simple(
+                                    e.title.clone(),
+                                    egui::FontId::proportional(14.5),
+                                    pal.fg,
+                                    ui.available_width(),
+                                );
+                                job.wrap.max_rows = 2;
+                                ui.label(job);
+                                let mut meta: Vec<String> = Vec::new();
+                                if !e.uploader.is_empty() {
+                                    meta.push(e.uploader.clone());
+                                }
+                                if !e.format.is_empty() {
+                                    meta.push(e.format.to_uppercase());
+                                }
+                                if e.size > 0 {
+                                    meta.push(human_size(e.size));
+                                }
+                                if !meta.is_empty() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(meta.join(" · "))
+                                                .size(12.5)
+                                                .color(pal.fg_dim),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                                if !e.file_exists && !e.url.is_empty() {
+                                    ui.label(
+                                        RichText::new(tl(self.lang, "m.hist.missing"))
+                                            .size(12.0)
+                                            .color(pal.err),
+                                    );
+                                } else if !e.when.is_empty() {
+                                    ui.label(RichText::new(&e.when).size(12.0).color(pal.fg_dim));
+                                }
+                            });
                         });
-                    });
-                    if open {
-                        ui.add_space(8.0);
-                        // Audio entries get a 5th action: re-run the catalogue
-                        // auto-tag (the download-time one is silent and only fires
-                        // on a music match, so this is the manual retry).
-                        let ncols = if e.audio { 5 } else { 4 };
-                        ui.columns(ncols, |cols| {
-                            let act = |ui: &mut egui::Ui, icon: &str, text: &str, enabled: bool| {
-                                ui.vertical_centered(|ui| {
-                                    let color = if enabled { pal.fg } else { pal.line };
-                                    let r = ui
-                                        .scope(|ui| {
-                                            ui.spacing_mut().item_spacing.y = 2.0;
-                                            ui.add(crate::icons::img(icon, 20.0, color));
-                                            ui.label(RichText::new(text).size(12.0).color(color));
+                        if open {
+                            ui.add_space(8.0);
+                            // Audio entries get a 5th action: re-run the catalogue
+                            // auto-tag (the download-time one is silent and only fires
+                            // on a music match, so this is the manual retry).
+                            let ncols = if e.audio { 5 } else { 4 };
+                            ui.columns(ncols, |cols| {
+                                let act =
+                                    |ui: &mut egui::Ui, icon: &str, text: &str, enabled: bool| {
+                                        ui.vertical_centered(|ui| {
+                                            let color = if enabled { pal.fg } else { pal.line };
+                                            let r = ui
+                                                .scope(|ui| {
+                                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                                    ui.add(crate::icons::img(icon, 20.0, color));
+                                                    ui.label(
+                                                        RichText::new(text).size(12.0).color(color),
+                                                    );
+                                                })
+                                                .response
+                                                .interact(Sense::click());
+                                            enabled && r.clicked()
                                         })
-                                        .response
-                                        .interact(Sense::click());
-                                    enabled && r.clicked()
-                                })
-                                .inner
-                            };
-                            if act(&mut cols[0], "play", tl(self.lang, "action.open"), e.file_exists) {
-                                engine.history_open(&e.id);
-                            }
-                            if act(&mut cols[1], "share", tl(self.lang, "m.hist.share"), e.file_exists) {
-                                engine.history_share(&e.id);
-                            }
-                            if act(&mut cols[2], "redownload", tl(self.lang, "m.hist.again"), !e.url.is_empty()) {
-                                redownload = Some(e.url.clone());
-                            }
-                            if e.audio && act(&mut cols[3], "tag", tl(self.lang, "hist.autotag"), e.file_exists) {
-                                open_tag = Some((e.id.clone(), e.title.clone(), e.uploader.clone()));
-                            }
-                            if act(&mut cols[ncols - 1], "trash", tl(self.lang, "cola.remove"), true) {
-                                engine.history_remove(&e.id);
-                            }
-                        });
-                    }
-                });
+                                        .inner
+                                    };
+                                if act(
+                                    &mut cols[0],
+                                    "play",
+                                    tl(self.lang, "action.open"),
+                                    e.file_exists,
+                                ) {
+                                    engine.history_open(&e.id);
+                                }
+                                if act(
+                                    &mut cols[1],
+                                    "share",
+                                    tl(self.lang, "m.hist.share"),
+                                    e.file_exists,
+                                ) {
+                                    engine.history_share(&e.id);
+                                }
+                                if act(
+                                    &mut cols[2],
+                                    "redownload",
+                                    tl(self.lang, "m.hist.again"),
+                                    !e.url.is_empty(),
+                                ) {
+                                    redownload = Some(e.url.clone());
+                                }
+                                if e.audio
+                                    && act(
+                                        &mut cols[3],
+                                        "tag",
+                                        tl(self.lang, "hist.autotag"),
+                                        e.file_exists,
+                                    )
+                                {
+                                    open_tag =
+                                        Some((e.id.clone(), e.title.clone(), e.uploader.clone()));
+                                }
+                                if act(
+                                    &mut cols[ncols - 1],
+                                    "trash",
+                                    tl(self.lang, "cola.remove"),
+                                    true,
+                                ) {
+                                    engine.history_remove(&e.id);
+                                }
+                            });
+                        }
+                    });
             });
             if card.response.clicked() {
                 self.hist_open = if open { None } else { Some(e.id.clone()) };
@@ -2044,7 +2204,11 @@ impl YoinkApp {
         if let Some((id, title, artist)) = open_tag {
             // Prefill the manual search with "Artist - Title" when we know the
             // artist, else just the title; the catalogue lookup starts at once.
-            let query = if artist.is_empty() { title.clone() } else { format!("{artist} - {title}") };
+            let query = if artist.is_empty() {
+                title.clone()
+            } else {
+                format!("{artist} - {title}")
+            };
             engine.tag_search(&id, &query);
             self.tag_panel = Some(TagPanel {
                 id,
@@ -2089,7 +2253,8 @@ impl YoinkApp {
             }
             ui.add_space(2.0);
             ui.add(
-                egui::Label::new(RichText::new(&panel.title).size(14.0).color(pal.fg_dim)).truncate(),
+                egui::Label::new(RichText::new(&panel.title).size(14.0).color(pal.fg_dim))
+                    .truncate(),
             );
         });
         ui.add_space(12.0);
@@ -2105,7 +2270,10 @@ impl YoinkApp {
             );
             let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let go = ui
-                .add_sized([44.0, 42.0], egui::Button::image(crate::icons::img("search", 18.0, pal.fg)))
+                .add_sized(
+                    [44.0, 42.0],
+                    egui::Button::image(crate::icons::img("search", 18.0, pal.fg)),
+                )
                 .clicked();
             if go || enter {
                 engine.tag_search(&panel.id, panel.query.trim());
@@ -2118,9 +2286,17 @@ impl YoinkApp {
 
         // Candidates.
         if panel.candidates.is_empty() {
-            let key = if panel.searched { "tag.none" } else { "tag.searching" };
+            let key = if panel.searched {
+                "tag.none"
+            } else {
+                "tag.searching"
+            };
             ui.add_space(8.0);
-            ui.label(RichText::new(tl(self.lang, key)).size(13.0).color(pal.fg_dim));
+            ui.label(
+                RichText::new(tl(self.lang, key))
+                    .size(13.0)
+                    .color(pal.fg_dim),
+            );
         } else {
             for i in 0..panel.candidates.len() {
                 let c = panel.candidates[i].clone();
@@ -2129,15 +2305,23 @@ impl YoinkApp {
                     engine.request_thumb(&c.cover_url);
                 }
                 let resp = egui::Frame::new()
-                    .fill(if selected { pal.surface_hi } else { pal.surface })
-                    .stroke(egui::Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { pal.accent } else { pal.line }))
+                    .fill(if selected {
+                        pal.surface_hi
+                    } else {
+                        pal.surface
+                    })
+                    .stroke(egui::Stroke::new(
+                        if selected { 1.5 } else { 1.0 },
+                        if selected { pal.accent } else { pal.line },
+                    ))
                     .corner_radius(egui::CornerRadius::same(10))
                     .inner_margin(egui::Margin::same(8))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.style_mut().interaction.selectable_labels = false;
                         ui.horizontal(|ui| {
-                            let (rect, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), Sense::hover());
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(48.0, 48.0), Sense::hover());
                             let radius = egui::CornerRadius::same(6);
                             if let Some(tex) = self.card_thumbs.get(&c.cover_url) {
                                 paint_cover(ui, tex, rect, radius);
@@ -2145,7 +2329,10 @@ impl YoinkApp {
                                 ui.painter().rect_filled(rect, radius, pal.surface_hi);
                                 crate::icons::img("music", 18.0, pal.fg_dim).paint_at(
                                     ui,
-                                    egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0)),
+                                    egui::Rect::from_center_size(
+                                        rect.center(),
+                                        egui::vec2(18.0, 18.0),
+                                    ),
                                 );
                             }
                             ui.add_space(10.0);
@@ -2153,17 +2340,28 @@ impl YoinkApp {
                                 ui.label(RichText::new(&c.title).size(14.0).color(pal.fg));
                                 let mut sub = c.artist.clone();
                                 if !c.album.is_empty() {
-                                    sub = if sub.is_empty() { c.album.clone() } else { format!("{sub} · {}", c.album) };
+                                    sub = if sub.is_empty() {
+                                        c.album.clone()
+                                    } else {
+                                        format!("{sub} · {}", c.album)
+                                    };
                                 }
                                 if !c.year.is_empty() {
-                                    sub = if sub.is_empty() { c.year.clone() } else { format!("{sub} · {}", c.year) };
+                                    sub = if sub.is_empty() {
+                                        c.year.clone()
+                                    } else {
+                                        format!("{sub} · {}", c.year)
+                                    };
                                 }
                                 ui.label(RichText::new(sub).size(12.0).color(pal.fg_dim));
                             });
                         });
                     })
                     .response;
-                if ui.interact(resp.rect, resp.id.with(("tagc", i)), Sense::click()).clicked() {
+                if ui
+                    .interact(resp.rect, resp.id.with(("tagc", i)), Sense::click())
+                    .clicked()
+                {
                     panel.selected = Some(i);
                     panel.f_title = c.title.clone();
                     panel.f_artist = c.artist.clone();
@@ -2188,8 +2386,12 @@ impl YoinkApp {
             if ui
                 .add_sized(
                     [ui.available_width(), 44.0],
-                    egui::Button::new(RichText::new(tl(self.lang, "tag.apply")).color(Color32::WHITE).strong())
-                        .fill(pal.accent),
+                    egui::Button::new(
+                        RichText::new(tl(self.lang, "tag.apply"))
+                            .color(Color32::WHITE)
+                            .strong(),
+                    )
+                    .fill(pal.accent),
                 )
                 .clicked()
             {
@@ -2256,50 +2458,75 @@ impl YoinkApp {
             3 => t("Dar acceso y continuar", "Grant access & continue"),
             _ => t("Empezar a usar Yoink", "Start using Yoink"),
         };
-        egui::Panel::bottom("ob_foot").show_separator_line(false).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(side_gutter);
-                ui.vertical(|ui| {
-                    ui.set_width((ui.available_width() - side_gutter).min(CONTENT_MAX_WIDTH));
-                    ui.horizontal(|ui| {
-                        for i in 0..5usize {
-                            let on = i == step;
-                            let (r, _) = ui.allocate_exact_size(egui::vec2(if on { 20.0 } else { 7.0 }, 7.0), Sense::hover());
-                            ui.painter().rect_filled(r, egui::CornerRadius::same(3), if on { pal.fg } else { pal.line });
-                            ui.add_space(5.0);
-                        }
-                    });
-                    ui.add_space(12.0);
-                    let (fill, fg) = if self.dark { (pal.fg, pal.canvas) } else { (pal.accent, pal.accent_fg) };
-                    let b = egui::Button::new(RichText::new(btn_label).size(15.5).strong().color(fg))
+        egui::Panel::bottom("ob_foot")
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(side_gutter);
+                    ui.vertical(|ui| {
+                        ui.set_width((ui.available_width() - side_gutter).min(CONTENT_MAX_WIDTH));
+                        ui.horizontal(|ui| {
+                            for i in 0..5usize {
+                                let on = i == step;
+                                let (r, _) = ui.allocate_exact_size(
+                                    egui::vec2(if on { 20.0 } else { 7.0 }, 7.0),
+                                    Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    r,
+                                    egui::CornerRadius::same(3),
+                                    if on { pal.fg } else { pal.line },
+                                );
+                                ui.add_space(5.0);
+                            }
+                        });
+                        ui.add_space(12.0);
+                        let (fill, fg) = if self.dark {
+                            (pal.fg, pal.canvas)
+                        } else {
+                            (pal.accent, pal.accent_fg)
+                        };
+                        let b = egui::Button::new(
+                            RichText::new(btn_label).size(15.5).strong().color(fg),
+                        )
                         .fill(fill)
                         .corner_radius(egui::CornerRadius::same(13));
-                    if ui.add_sized([ui.available_width(), 50.0], b).clicked() {
-                        self.onboard_advance(engine);
-                    }
+                        if ui.add_sized([ui.available_width(), 50.0], b).clicked() {
+                            self.onboard_advance(engine);
+                        }
+                    });
                 });
+                ui.add_space(pad_bottom + 18.0);
             });
-            ui.add_space(pad_bottom + 18.0);
-        });
 
         // Top: "Quizás luego" (notifications step only), disguised, top-right.
-        egui::Panel::top("ob_top").show_separator_line(false).show(ui, |ui| {
-            ui.add_space(pad_top + 10.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width() - side_gutter, 22.0),
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| {
-                    if step == 2
-                        && ui
-                            .add(egui::Button::new(RichText::new(t("Quizás luego", "Maybe later")).size(13.0).underline().color(pal.fg_dim)).frame(false))
-                            .clicked()
-                    {
-                        self.onboard_notif_chosen = true;
-                        self.onboarding = Some(3);
-                    }
-                },
-            );
-        });
+        egui::Panel::top("ob_top")
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.add_space(pad_top + 10.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width() - side_gutter, 22.0),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        if step == 2
+                            && ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(t("Quizás luego", "Maybe later"))
+                                            .size(13.0)
+                                            .underline()
+                                            .color(pal.fg_dim),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                        {
+                            self.onboard_notif_chosen = true;
+                            self.onboarding = Some(3);
+                        }
+                    },
+                );
+            });
 
         // Central content.
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -2477,7 +2704,10 @@ impl YoinkApp {
                     tl(self.lang, "theme.light"),
                     tl(self.lang, "theme.dark"),
                 ];
-                let current = modes.iter().position(|m| *m == self.theme_mode).unwrap_or(0);
+                let current = modes
+                    .iter()
+                    .position(|m| *m == self.theme_mode)
+                    .unwrap_or(0);
                 if let Some(i) = segmented_n(ui, 216.0, 34.0, current, &labels, self.dark) {
                     self.theme_mode = modes[i];
                     let dark = match self.theme_mode {
@@ -2494,21 +2724,31 @@ impl YoinkApp {
             card_divider(ui, &pal);
             row(ui, tl(self.lang, "set.language"), |ui| {
                 let system = tl(self.lang, "lang.system").to_string();
-                let shown = if self.lang_system { system.clone() } else { self.lang.label().to_string() };
+                let shown = if self.lang_system {
+                    system.clone()
+                } else {
+                    self.lang.label().to_string()
+                };
                 egui::ComboBox::from_id_salt("lang")
                     .width(120.0)
                     .popup_style(egui::style::StyleModifier::new(hide_combo_scrollbar))
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
                         if ui
-                            .selectable_label(self.lang_system, format!("{system} ({})", self.device_lang.label()))
+                            .selectable_label(
+                                self.lang_system,
+                                format!("{system} ({})", self.device_lang.label()),
+                            )
                             .clicked()
                         {
                             self.lang_system = true;
                             self.lang = self.device_lang;
                         }
                         for l in Lang::ALL {
-                            if ui.selectable_label(!self.lang_system && self.lang == l, l.label()).clicked() {
+                            if ui
+                                .selectable_label(!self.lang_system && self.lang == l, l.label())
+                                .clicked()
+                            {
                                 self.lang_system = false;
                                 self.lang = l;
                             }
@@ -2519,7 +2759,13 @@ impl YoinkApp {
             // System notifications (finished download, new version). The engine
             // is told only when it changes (so it never prompts at startup).
             let notif_before = self.notifications;
-            help_toggle(ui, &pal, tl(self.lang, "set.notifications"), tl(self.lang, "m.set.notifications_help"), &mut self.notifications);
+            help_toggle(
+                ui,
+                &pal,
+                tl(self.lang, "set.notifications"),
+                tl(self.lang, "m.set.notifications_help"),
+                &mut self.notifications,
+            );
             if self.notifications != notif_before {
                 engine.set_notifications(self.notifications);
             }
@@ -2528,21 +2774,35 @@ impl YoinkApp {
             if cfg!(target_os = "android") {
                 card_divider(ui, &pal);
                 let clip_before = self.clipboard_detect;
-                help_toggle(ui, &pal, tl(self.lang, "set.clipboard"), tl(self.lang, "m.set.clipboard_help"), &mut self.clipboard_detect);
+                help_toggle(
+                    ui,
+                    &pal,
+                    tl(self.lang, "set.clipboard"),
+                    tl(self.lang, "m.set.clipboard_help"),
+                    &mut self.clipboard_detect,
+                );
                 if self.clipboard_detect != clip_before {
                     engine.set_clipboard_detect(self.clipboard_detect);
                 }
             }
             card_divider(ui, &pal);
             // Check for a newer release on launch.
-            help_toggle(ui, &pal, tl(self.lang, "set.updates"), tl(self.lang, "m.set.updates_help"), &mut self.check_updates);
+            help_toggle(
+                ui,
+                &pal,
+                tl(self.lang, "set.updates"),
+                tl(self.lang, "m.set.updates_help"),
+                &mut self.check_updates,
+            );
         });
 
         // Downloads.
         section(ui, &tl(self.lang, "set.downloads").to_uppercase());
         settings_card(ui, &pal, |ui| {
             if engine.download_dir().is_some() || cfg!(target_os = "android") {
-                let dir = engine.download_dir().unwrap_or_else(|| "Download/Yoink".to_string());
+                let dir = engine
+                    .download_dir()
+                    .unwrap_or_else(|| "Download/Yoink".to_string());
                 // The folder under its label, the picker on the right.
                 let mut pick = false;
                 detail_row(ui, &pal, tl(self.lang, "m.set.folder"), &dir, |ui| {
@@ -2550,17 +2810,33 @@ impl YoinkApp {
                 });
                 if pick {
                     // The in-app browser at the current folder (no system picker).
-                    self.browse = Some(engine.download_dir().unwrap_or_else(|| "/storage/emulated/0".to_string()));
+                    self.browse = Some(
+                        engine
+                            .download_dir()
+                            .unwrap_or_else(|| "/storage/emulated/0".to_string()),
+                    );
                 }
                 card_divider(ui, &pal);
             }
-            help_toggle(ui, &pal, tl(self.lang, "set.music_folders"), tl(self.lang, "m.set.music_folders_help"), &mut self.music_folders);
+            help_toggle(
+                ui,
+                &pal,
+                tl(self.lang, "set.music_folders"),
+                tl(self.lang, "m.set.music_folders_help"),
+                &mut self.music_folders,
+            );
             card_divider(ui, &pal);
             // "Simultaneous downloads" = aria2c's multi-connection downloader
             // (opt-in; its binary is fetched lazily and it falls back to the
             // built-in downloader when it isn't ready).
             let aria2c_before = self.aria2c;
-            help_toggle(ui, &pal, tl(self.lang, "set.concurrent"), tl(self.lang, "m.set.concurrent_help"), &mut self.aria2c);
+            help_toggle(
+                ui,
+                &pal,
+                tl(self.lang, "set.concurrent"),
+                tl(self.lang, "m.set.concurrent_help"),
+                &mut self.aria2c,
+            );
             if self.aria2c != aria2c_before {
                 engine.set_aria2c(self.aria2c);
             }
@@ -2569,7 +2845,13 @@ impl YoinkApp {
         // Processing: what Yoink does to a file once it's downloaded.
         section(ui, &tl(self.lang, "m.sec.processing").to_uppercase());
         settings_card(ui, &pal, |ui| {
-            help_toggle(ui, &pal, tl(self.lang, "set.normalize"), tl(self.lang, "m.set.normalize_help"), &mut self.normalize_audio);
+            help_toggle(
+                ui,
+                &pal,
+                tl(self.lang, "set.normalize"),
+                tl(self.lang, "m.set.normalize_help"),
+                &mut self.normalize_audio,
+            );
             if self.normalize_audio {
                 row(ui, tl(self.lang, "set.loudness"), |ui| {
                     egui::ComboBox::from_id_salt("lufs")
@@ -2589,9 +2871,21 @@ impl YoinkApp {
                 });
             }
             card_divider(ui, &pal);
-            help_toggle(ui, &pal, tl(self.lang, "set.sponsorblock"), tl(self.lang, "m.set.sponsorblock_help"), &mut self.sponsorblock);
+            help_toggle(
+                ui,
+                &pal,
+                tl(self.lang, "set.sponsorblock"),
+                tl(self.lang, "m.set.sponsorblock_help"),
+                &mut self.sponsorblock,
+            );
             card_divider(ui, &pal);
-            help_toggle(ui, &pal, tl(self.lang, "set.lyrics"), tl(self.lang, "m.set.lyrics_help"), &mut self.fetch_lyrics);
+            help_toggle(
+                ui,
+                &pal,
+                tl(self.lang, "set.lyrics"),
+                tl(self.lang, "m.set.lyrics_help"),
+                &mut self.fetch_lyrics,
+            );
         });
 
         // yt-dlp: the platform's own copy (Android), when it reports one.
@@ -2611,13 +2905,31 @@ impl YoinkApp {
                     "cleared" => tl(self.lang, "m.set.cleared"),
                     _ => tl(self.lang, "m.set.cache_help"),
                 };
-                detail_row(ui, &pal, tl(self.lang, "set.clear_cache"), cache_note, |ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(tl(self.lang, "set.clear_cache_btn"))).clicked() {
-                        engine.ytdlp_clear_cache();
-                    }
-                });
+                detail_row(
+                    ui,
+                    &pal,
+                    tl(self.lang, "set.clear_cache"),
+                    cache_note,
+                    |ui| {
+                        if ui
+                            .add_enabled(
+                                !busy,
+                                egui::Button::new(tl(self.lang, "set.clear_cache_btn")),
+                            )
+                            .clicked()
+                        {
+                            engine.ytdlp_clear_cache();
+                        }
+                    },
+                );
                 card_divider(ui, &pal);
-                help_toggle(ui, &pal, tl(self.lang, "m.set.po_token"), tl(self.lang, "m.set.po_token_help"), &mut self.po_token);
+                help_toggle(
+                    ui,
+                    &pal,
+                    tl(self.lang, "m.set.po_token"),
+                    tl(self.lang, "m.set.po_token_help"),
+                    &mut self.po_token,
+                );
             });
         }
 
@@ -2660,7 +2972,10 @@ impl YoinkApp {
                 } else {
                     let checking = ustatus == "checking";
                     if ui
-                        .add_enabled(!checking, egui::Button::new(tl(self.lang, "m.update.check_btn")))
+                        .add_enabled(
+                            !checking,
+                            egui::Button::new(tl(self.lang, "m.update.check_btn")),
+                        )
                         .clicked()
                     {
                         engine.check_update();
@@ -2669,18 +2984,30 @@ impl YoinkApp {
             });
             card_divider(ui, &pal);
             // Report a problem — opens the project's GitHub issues.
-            detail_row(ui, &pal, tl(self.lang, "set.report"), tl(self.lang, "m.set.report_help"), |ui| {
-                if ui.button("Issues").clicked() {
-                    engine.open_url("https://github.com/ayozetr/yoink-app/issues");
-                }
-            });
+            detail_row(
+                ui,
+                &pal,
+                tl(self.lang, "set.report"),
+                tl(self.lang, "m.set.report_help"),
+                |ui| {
+                    if ui.button("Issues").clicked() {
+                        engine.open_url("https://github.com/ayozetr/yoink-app/issues");
+                    }
+                },
+            );
             card_divider(ui, &pal);
             // Support the project (Ko-fi): short label, the link below it.
-            detail_row(ui, &pal, tl(self.lang, "about.support"), "ko-fi.com/ayozetr", |ui| {
-                if ui.button("Ko-fi").clicked() {
-                    engine.open_url("https://ko-fi.com/ayozetr");
-                }
-            });
+            detail_row(
+                ui,
+                &pal,
+                tl(self.lang, "about.support"),
+                "ko-fi.com/ayozetr",
+                |ui| {
+                    if ui.button("Ko-fi").clicked() {
+                        engine.open_url("https://ko-fi.com/ayozetr");
+                    }
+                },
+            );
             card_divider(ui, &pal);
             // Terms of Use + open-source licenses, as in-app readers.
             ui.add_space(6.0);
@@ -2707,7 +3034,9 @@ impl YoinkApp {
         ui.vertical_centered(|ui| {
             ui.add(
                 egui::Label::new(
-                    RichText::new(tl(self.lang, "about.more_desktop")).size(12.0).color(pal.fg_dim),
+                    RichText::new(tl(self.lang, "about.more_desktop"))
+                        .size(12.0)
+                        .color(pal.fg_dim),
                 )
                 .halign(egui::Align::Center)
                 .wrap(),
@@ -2765,7 +3094,9 @@ impl YoinkApp {
         let mut done = false;
         ui.horizontal(|ui| {
             let use_it = egui::Button::new(
-                RichText::new(tl(self.lang, "m.folder.use")).color(pal.accent_fg).strong(),
+                RichText::new(tl(self.lang, "m.folder.use"))
+                    .color(pal.accent_fg)
+                    .strong(),
             )
             .fill(pal.accent)
             .corner_radius(egui::CornerRadius::same(10));
@@ -2787,30 +3118,39 @@ impl YoinkApp {
 
         // One row per folder, up a level first.
         let mut go = None;
-        let mut folder_row = |ui: &mut egui::Ui, icon: &str, name: &str, target: String, chevron: bool| {
-            let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), Sense::click());
-            let p = ui.painter();
-            if r.hovered() || r.is_pointer_button_down_on() {
-                p.rect_filled(rect, egui::CornerRadius::same(10), pal.surface_hi);
-            }
-            let ic = egui::Rect::from_center_size(egui::pos2(rect.min.x + 22.0, rect.center().y), egui::vec2(20.0, 20.0));
-            crate::icons::img(icon, 20.0, pal.fg_dim).paint_at(ui, ic);
-            let galley = ui.painter().layout(
-                name.to_string(),
-                egui::FontId::proportional(15.0),
-                pal.fg,
-                rect.width() - 90.0,
-            );
-            let y = rect.center().y - galley.size().y / 2.0;
-            ui.painter().galley(egui::pos2(rect.min.x + 44.0, y), galley, pal.fg);
-            if chevron {
-                let cr = egui::Rect::from_center_size(egui::pos2(rect.max.x - 18.0, rect.center().y), egui::vec2(16.0, 16.0));
-                crate::icons::img("chevron-right", 16.0, pal.fg_dim).paint_at(ui, cr);
-            }
-            if r.clicked() {
-                go = Some(target);
-            }
-        };
+        let mut folder_row =
+            |ui: &mut egui::Ui, icon: &str, name: &str, target: String, chevron: bool| {
+                let (rect, r) =
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), Sense::click());
+                let p = ui.painter();
+                if r.hovered() || r.is_pointer_button_down_on() {
+                    p.rect_filled(rect, egui::CornerRadius::same(10), pal.surface_hi);
+                }
+                let ic = egui::Rect::from_center_size(
+                    egui::pos2(rect.min.x + 22.0, rect.center().y),
+                    egui::vec2(20.0, 20.0),
+                );
+                crate::icons::img(icon, 20.0, pal.fg_dim).paint_at(ui, ic);
+                let galley = ui.painter().layout(
+                    name.to_string(),
+                    egui::FontId::proportional(15.0),
+                    pal.fg,
+                    rect.width() - 90.0,
+                );
+                let y = rect.center().y - galley.size().y / 2.0;
+                ui.painter()
+                    .galley(egui::pos2(rect.min.x + 44.0, y), galley, pal.fg);
+                if chevron {
+                    let cr = egui::Rect::from_center_size(
+                        egui::pos2(rect.max.x - 18.0, rect.center().y),
+                        egui::vec2(16.0, 16.0),
+                    );
+                    crate::icons::img("chevron-right", 16.0, pal.fg_dim).paint_at(ui, cr);
+                }
+                if r.clicked() {
+                    go = Some(target);
+                }
+            };
         if let Some(parent) = std::path::Path::new(&path).parent() {
             let parent = parent.to_string_lossy().to_string();
             // Not above what the app may list (Android's /storage/emulated isn't).
@@ -2858,7 +3198,8 @@ fn settings_card(ui: &mut egui::Ui, pal: &crate::theme::Palette, add: impl FnOnc
 /// A hairline between rows of a settings card.
 fn card_divider(ui: &mut egui::Ui, pal: &crate::theme::Palette) {
     let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(r, egui::CornerRadius::ZERO, pal.line);
+    ui.painter()
+        .rect_filled(r, egui::CornerRadius::ZERO, pal.line);
 }
 
 /// A row with a label over a dim second line, and `add` on the right.
@@ -2884,7 +3225,13 @@ fn detail_row(
 }
 
 /// A switch row with a short explanation under its label.
-fn help_toggle(ui: &mut egui::Ui, pal: &crate::theme::Palette, label: &str, help: &str, on: &mut bool) {
+fn help_toggle(
+    ui: &mut egui::Ui,
+    pal: &crate::theme::Palette,
+    label: &str,
+    help: &str,
+    on: &mut bool,
+) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         let right_w = 64.0;
@@ -2938,7 +3285,11 @@ fn render_legal_md(ui: &mut egui::Ui, pal: &crate::theme::Palette, body: &str) {
     let semibold = FontFamily::Name("semibold".into());
     // Drop the inline markers we don't style, so they don't show raw: flatten
     // `[text](url)` links to their text, then strip bold/italic/code markers.
-    let clean = |s: &str| flatten_md_links(s).replace("**", "").replace(['*', '`'], "");
+    let clean = |s: &str| {
+        flatten_md_links(s)
+            .replace("**", "")
+            .replace(['*', '`'], "")
+    };
     // Join soft-wrapped lines of a paragraph so egui re-wraps to the panel width.
     let mut para = String::new();
     let semi = semibold.clone();
@@ -2968,17 +3319,30 @@ fn render_legal_md(ui: &mut egui::Ui, pal: &crate::theme::Palette, body: &str) {
             ui.add_space(7.0);
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-            ui.painter().hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0, pal.line));
+            ui.painter().hline(
+                rect.x_range(),
+                rect.center().y,
+                egui::Stroke::new(1.0, pal.line),
+            );
             ui.add_space(7.0);
         } else if let Some(h) = t.strip_prefix("## ").or_else(|| t.strip_prefix("### ")) {
             flush(ui, &mut para);
             ui.add_space(6.0);
-            ui.label(RichText::new(clean(h)).family(semibold.clone()).color(pal.fg));
+            ui.label(
+                RichText::new(clean(h))
+                    .family(semibold.clone())
+                    .color(pal.fg),
+            );
             ui.add_space(2.0);
         } else if let Some(h) = t.strip_prefix("# ") {
             flush(ui, &mut para);
             ui.add_space(6.0);
-            ui.label(RichText::new(clean(h)).size(15.0).family(semibold.clone()).color(pal.fg));
+            ui.label(
+                RichText::new(clean(h))
+                    .size(15.0)
+                    .family(semibold.clone())
+                    .color(pal.fg),
+            );
             ui.add_space(2.0);
         } else if let Some(b) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
             flush(ui, &mut para);
@@ -3070,7 +3434,13 @@ fn combo_row(
     options: &[&str],
     upper: bool,
 ) {
-    let shown = |o: &str| if upper { o.to_uppercase() } else { o.to_string() };
+    let shown = |o: &str| {
+        if upper {
+            o.to_uppercase()
+        } else {
+            o.to_string()
+        }
+    };
     row(ui, label, |ui| {
         egui::ComboBox::from_id_salt(id)
             .width(118.0)
@@ -3115,14 +3485,22 @@ fn segmented_n(
     let p = ui.painter();
     let n = labels.len().max(1) as f32;
     let font = egui::FontId::proportional(if height < 40.0 { 14.0 } else { 15.0 });
-    p.rect_filled(rect, egui::CornerRadius::same((height * 0.3) as u8), pal.surface_hi);
+    p.rect_filled(
+        rect,
+        egui::CornerRadius::same((height * 0.3) as u8),
+        pal.surface_hi,
+    );
     let mut picked = None;
     for (i, text) in labels.iter().enumerate() {
         let part = egui::Rect::from_min_size(
             egui::pos2(rect.min.x + i as f32 * rect.width() / n, rect.min.y),
             egui::vec2(rect.width() / n, rect.height()),
         );
-        let r = ui.interact(part, ui.make_persistent_id(("yoink_segmented", labels[0], i)), Sense::click());
+        let r = ui.interact(
+            part,
+            ui.make_persistent_id(("yoink_segmented", labels[0], i)),
+            Sense::click(),
+        );
         let radius = egui::CornerRadius::same((height * 0.25) as u8);
         if i == selected {
             p.rect_filled(part.shrink(3.0), radius, pal.accent);
@@ -3134,7 +3512,11 @@ fn segmented_n(
             egui::Align2::CENTER_CENTER,
             *text,
             font.clone(),
-            if i == selected { pal.accent_fg } else { pal.fg_dim },
+            if i == selected {
+                pal.accent_fg
+            } else {
+                pal.fg_dim
+            },
         );
         if r.clicked() {
             picked = Some(i);
@@ -3154,8 +3536,7 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let t = ui.ctx().animate_bool(resp.id, *on);
     let accent = ui.visuals().hyperlink_color;
     let off = ui.visuals().extreme_bg_color;
-    let track: Color32 =
-        (egui::Rgba::from(off) * (1.0 - t) + egui::Rgba::from(accent) * t).into();
+    let track: Color32 = (egui::Rgba::from(off) * (1.0 - t) + egui::Rgba::from(accent) * t).into();
     ui.painter()
         .rect_filled(rect, egui::CornerRadius::same((size.y / 2.0) as u8), track);
     let knob_x = egui::lerp((rect.left() + 12.0)..=(rect.right() - 12.0), t);
@@ -3183,7 +3564,11 @@ fn onboard_chips(ui: &mut egui::Ui, pal: &crate::theme::Palette, items: &[&str])
     let gap = 7.0;
     let avail = ui.available_width();
     let width_of = |ui: &egui::Ui, c: &str| -> f32 {
-        let g = ui.painter().layout_no_wrap(c.to_string(), egui::FontId::proportional(11.5), pal.fg_dim);
+        let g = ui.painter().layout_no_wrap(
+            c.to_string(),
+            egui::FontId::proportional(11.5),
+            pal.fg_dim,
+        );
         g.size().x + 24.0
     };
     let mut rows: Vec<Vec<&str>> = Vec::new();
@@ -3216,12 +3601,21 @@ fn onboard_chips(ui: &mut egui::Ui, pal: &crate::theme::Palette, items: &[&str])
 }
 
 /// A left-aligned icon + title + subtitle row for the onboarding steps.
-fn onboard_perk(ui: &mut egui::Ui, pal: &crate::theme::Palette, icon: &str, title: &str, sub: &str) {
+fn onboard_perk(
+    ui: &mut egui::Ui,
+    pal: &crate::theme::Palette,
+    icon: &str,
+    title: &str,
+    sub: &str,
+) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), Sense::hover());
-        ui.painter().rect_filled(r, egui::CornerRadius::same(9), pal.surface_hi);
-        crate::icons::img(icon, 16.0, pal.accent)
-            .paint_at(ui, egui::Rect::from_center_size(r.center(), egui::vec2(16.0, 16.0)));
+        ui.painter()
+            .rect_filled(r, egui::CornerRadius::same(9), pal.surface_hi);
+        crate::icons::img(icon, 16.0, pal.accent).paint_at(
+            ui,
+            egui::Rect::from_center_size(r.center(), egui::vec2(16.0, 16.0)),
+        );
         ui.add_space(11.0);
         ui.vertical(|ui| {
             ui.label(RichText::new(title).size(13.5).strong().color(pal.fg));
@@ -3244,15 +3638,26 @@ fn tag_field(ui: &mut egui::Ui, pal: &crate::theme::Palette, label: &str, value:
     ui.add_space(8.0);
 }
 
-fn paint_cover(ui: &egui::Ui, tex: &egui::TextureHandle, rect: egui::Rect, radius: egui::CornerRadius) {
+fn paint_cover(
+    ui: &egui::Ui,
+    tex: &egui::TextureHandle,
+    rect: egui::Rect,
+    radius: egui::CornerRadius,
+) {
     let t = tex.size_vec2();
     let (box_aspect, img_aspect) = (rect.width() / rect.height(), t.x / t.y.max(1.0));
     let uv = if img_aspect > box_aspect {
         let f = box_aspect / img_aspect;
-        egui::Rect::from_min_max(egui::pos2((1.0 - f) / 2.0, 0.0), egui::pos2((1.0 + f) / 2.0, 1.0))
+        egui::Rect::from_min_max(
+            egui::pos2((1.0 - f) / 2.0, 0.0),
+            egui::pos2((1.0 + f) / 2.0, 1.0),
+        )
     } else {
         let f = img_aspect / box_aspect;
-        egui::Rect::from_min_max(egui::pos2(0.0, (1.0 - f) / 2.0), egui::pos2(1.0, (1.0 + f) / 2.0))
+        egui::Rect::from_min_max(
+            egui::pos2(0.0, (1.0 - f) / 2.0),
+            egui::pos2(1.0, (1.0 + f) / 2.0),
+        )
     };
     egui::Image::new(egui::load::SizedTexture::new(tex.id(), rect.size()))
         .uv(uv)

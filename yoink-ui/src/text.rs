@@ -24,7 +24,11 @@ pub fn plain_letters(text: &str) -> String {
         // 13 styles of A–Z then a–z, 52 code points each.
         if (0x1D400..0x1D400 + 13 * 52).contains(&u) {
             let i = (u - 0x1D400) % 52;
-            let base = if i < 26 { b'A' as u32 + i } else { b'a' as u32 + i - 26 };
+            let base = if i < 26 {
+                b'A' as u32 + i
+            } else {
+                b'a' as u32 + i - 26
+            };
             return char::from_u32(base);
         }
         // 5 styles of 0–9.
@@ -45,7 +49,10 @@ mod tests {
 
     #[test]
     fn folds_math_letters_and_digits() {
-        assert_eq!(plain_letters("𝐏𝐥𝐚𝐲𝐥𝐢𝐬𝐭 │ Daft Punk"), "Playlist │ Daft Punk");
+        assert_eq!(
+            plain_letters("𝐏𝐥𝐚𝐲𝐥𝐢𝐬𝐭 │ Daft Punk"),
+            "Playlist │ Daft Punk"
+        );
         assert_eq!(plain_letters("𝘐𝘵𝘢𝘭𝘪𝘤 𝟐𝟎𝟐𝟒"), "Italic 2024");
         assert_eq!(plain_letters("𝕯𝖔𝖚𝖇𝖑𝖊"), "Double");
     }
@@ -53,7 +60,10 @@ mod tests {
     #[test]
     fn folds_filename_solidus_lookalikes() {
         // yt-dlp wrote "M/V" as "M⧸V" in the file name; show it as "M/V" again.
-        assert_eq!(plain_letters("GANGNAM STYLE M\u{29F8}V"), "GANGNAM STYLE M/V");
+        assert_eq!(
+            plain_letters("GANGNAM STYLE M\u{29F8}V"),
+            "GANGNAM STYLE M/V"
+        );
         assert_eq!(plain_letters("AC\u{29F9}DC"), "AC\\DC");
     }
 
@@ -61,6 +71,9 @@ mod tests {
     fn leaves_other_text_alone() {
         assert_eq!(plain_letters("Café 🔥 다프트 펑크"), "Café 🔥 다프트 펑크");
         // Real CJK punctuation (fullwidth colon) is left as-is, not ASCII-folded.
-        assert_eq!(plain_letters("名探偵コナン：紺青の拳"), "名探偵コナン：紺青の拳");
+        assert_eq!(
+            plain_letters("名探偵コナン：紺青の拳"),
+            "名探偵コナン：紺青の拳"
+        );
     }
 }
