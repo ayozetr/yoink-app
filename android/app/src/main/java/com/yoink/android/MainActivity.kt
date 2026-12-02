@@ -181,12 +181,32 @@ class MainActivity : NativeActivity() {
             val activity = current?.get() ?: return
             activity.runOnUiThread {
                 if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED
+                    == PackageManager.PERMISSION_GRANTED
                 ) {
+                    return@runOnUiThread
+                }
+                val prefs = activity.getSharedPreferences("yoink", MODE_PRIVATE)
+                // The system shows the prompt only if we've never asked, or it
+                // deems a rationale warranted; once permanently denied neither
+                // holds and a request is silently refused.
+                val canAsk = !prefs.getBoolean("notif_perm_asked", false) ||
+                    activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                if (canAsk) {
+                    prefs.edit().putBoolean("notif_perm_asked", true).apply()
                     activity.requestPermissions(
                         arrayOf(Manifest.permission.POST_NOTIFICATIONS),
                         REQ_NOTIFICATIONS,
                     )
+                } else {
+                    // Permanently denied: open the app's notification settings so
+                    // the user can switch it on there (the dialog won't show again).
+                    try {
+                        activity.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
+                        )
+                    } catch (_: Exception) {
+                    }
                 }
             }
         }
