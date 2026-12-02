@@ -5683,13 +5683,11 @@ fn opt_label(lang: Lang, v: &str) -> String {
         "h265" => "H.265".to_string(),
         "vp9" => "VP9".to_string(),
         "av1" => "AV1".to_string(),
-        "2160" | "1440" | "1080" | "720" | "480" | "360" => format!("{v}p"),
         "320" | "256" | "192" | "128" => format!("{v} kbps"),
-        // A non-standard video height (e.g. a 576p/1024p social clip) — bitrates
-        // are all ≤ 320 and matched above, so a bare number ≥ 360 is a height.
-        d if d.bytes().all(|b| b.is_ascii_digit()) && d.parse::<u32>().is_ok_and(|n| n >= 360) => {
-            format!("{d}p")
-        }
+        // Any other bare number is a video height, including non-standard ones
+        // (a 576p/1024p social clip) and low ones (144p/240p) — the audio bitrates
+        // above are matched first, so this never mislabels one.
+        d if !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()) => format!("{d}p"),
         _ => v.to_string(),
     }
 }
