@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Ayoze Torres
+#
+# DRAFT Flathub manifest for Yoink — NOT yet built or validated (this machine has
+# no flatpak-builder). See README.md in this directory for the steps left to
+# finish it and the open decisions. Lines marked TODO need work before a build.
+app-id: io.github.ayozetr.yoink
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: yoink-desktop
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network                       # yt-dlp needs to reach the sites
+  - --socket=pulseaudio                    # preview playback from history
+  - --filesystem=xdg-download              # default download folder
+  # Tray icon (StatusNotifierItem):
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+  # yt-dlp/ffmpeg discovery and the yoink:// scheme handler:
+  - --env=YOINK_YTDLP=/app/bin/yt-dlp
+  - --env=YOINK_FFMPEG=/app/bin/ffmpeg
+  # TODO: the in-app updater must be inert on Flathub (Flathub manages updates).
+  #       There is no build flag for this yet — add one (a `self-update` cargo
+  #       feature, or a YOINK_NO_UPDATE_CHECK env read in desktop/src/api.rs) and
+  #       set it here. See README.md § "Disable the self-updater".
+
+# ffmpeg comes from the freedesktop extension rather than a bundled binary.
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '24.08'
+    add-ld-path: .
+    no-autodownload: false
+    autodelete: false
+
+cleanup-commands:
+  - mkdir -p /app/lib/ffmpeg
+
+modules:
+  # yt-dlp: the pinned upstream standalone binary, exactly as the AppImage ships
+  # it (a yt-dlp GUI bundling the yt-dlp binary is accepted on Flathub — cf.
+  # com.github.nlogozzo.NickvisionTubeConverter / Parabolic).
+  - name: yt-dlp
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 yt-dlp /app/bin/yt-dlp
+      # Expose the ffmpeg extension's binary under the name the app expects:
+      - ln -s /app/lib/ffmpeg/ffmpeg /app/bin/ffmpeg
+      - ln -s /app/lib/ffmpeg/ffprobe /app/bin/ffprobe
+    sources:
+      - type: file
+        # TODO: pin to the same yt-dlp version as the release (scripts/) and the
+        #       matching sha256.
+        url: https://github.com/yt-dlp/yt-dlp/releases/download/REPLACE_ME/yt-dlp
+        sha256: REPLACE_ME
+        dest-filename: yt-dlp
+
+  - name: yoink
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/yoink/cargo
+    build-commands:
+      # Build only the desktop app and the backend it supervises. The PO-token
+      # minter (desktop-minter) is left out of v1: it needs a WebView (webkit2gtk)
+      # that the freedesktop runtime does not carry — see README.md.
+      - cargo --offline build --release --manifest-path desktop/Cargo.toml
+      - cargo --offline build --release --manifest-path backend-rs/Cargo.toml
+      - install -Dm755 desktop/target/release/yoink-desktop /app/bin/yoink-desktop
+      - install -Dm755 backend-rs/target/release/yoink-core /app/bin/yoink-core
+      - install -Dm644 packaging/flatpak/io.github.ayozetr.yoink.metainfo.xml
+        /app/share/metainfo/io.github.ayozetr.yoink.metainfo.xml
+      # TODO: install the .desktop renamed to the app-id, and the icon as
+      #       /app/share/icons/hicolor/<size>/apps/io.github.ayozetr.yoink.png
+      #       (the current desktop/assets icon is a single raster — a sized set
+      #       or an SVG is better for the software centres).
+    sources:
+      - type: git
+        url: https://github.com/ayozetr/yoink-app.git
+        tag: v5.2.0                         # TODO: bump per release
+      # TODO: generate with flatpak-cargo-generator over every workspace
+      #       Cargo.lock and add the resulting file(s) here, so `cargo --offline`
+      #       works with no network in the build sandbox. See README.md.
+      - cargo-sources.json
