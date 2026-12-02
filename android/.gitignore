@@ -12,3 +12,7 @@ app/src/main/jniLibs/
 .idea/
 *.iml
 .cxx/
+
+# Release signing keystore — written by CI from a secret, never committed.
+*.keystore
+release.keystore
