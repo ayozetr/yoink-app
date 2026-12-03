@@ -557,7 +557,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeThumbnail<'l>(
         Ok(b) => b,
         Err(_) => return,
     };
-    if w == 0 || h == 0 || bytes.len() != (w as usize) * (h as usize) * 4 {
+    if w == 0 || h == 0 || (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)) != Some(bytes.len()) {
         return;
     }
     if let Ok(mut g) = THUMB.lock() {
@@ -632,7 +632,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeHistoryThumb<'l>(
     let Ok(bytes) = env.convert_byte_array(&pixels) else {
         return;
     };
-    if w == 0 || h == 0 || bytes.len() != (w as usize) * (h as usize) * 4 {
+    if w == 0 || h == 0 || (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)) != Some(bytes.len()) {
         return;
     }
     if let Ok(mut g) = HIST_THUMBS.lock() {
@@ -1425,7 +1425,7 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSearchThumb<'l>(
         Ok(b) => b,
         Err(_) => return,
     };
-    if w == 0 || h == 0 || bytes.len() != (w as usize) * (h as usize) * 4 {
+    if w == 0 || h == 0 || (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)) != Some(bytes.len()) {
         return;
     }
     if let Ok(mut g) = SEARCH_THUMBS.lock() {

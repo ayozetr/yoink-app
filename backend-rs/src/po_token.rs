@@ -436,6 +436,11 @@ fn ip_is_public(ip: IpAddr) -> bool {
                 || o[0] >= 240) // reserved / 240.0.0.0+
         }
         IpAddr::V6(v6) => {
+            // An IPv4-mapped address (::ffff:a.b.c.d) must be judged as the IPv4
+            // it encodes, or ::ffff:127.0.0.1 / ::ffff:10.x slip through as public.
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return ip_is_public(IpAddr::V4(v4));
+            }
             let seg = v6.segments();
             !(v6.is_loopback()
                 || v6.is_unspecified()

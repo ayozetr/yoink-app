@@ -1219,6 +1219,7 @@ impl YoinkApp {
 
     /// The current URL + the chosen options, as the engine's download request.
     fn download_request(&self) -> DownloadRequest<'_> {
+        let (trim_start, trim_end) = self.trim_window();
         DownloadRequest {
             url: self.url.trim(),
             audio_only: self.kind == Kind::Audio,
@@ -1236,8 +1237,20 @@ impl YoinkApp {
             music_folders: self.music_folders,
             normalize_lufs: self.normalize_audio.then_some(self.normalize_lufs),
             sponsorblock: self.sponsorblock,
-            trim_start: Self::parse_time(&self.trim_start_str),
-            trim_end: Self::parse_time(&self.trim_end_str),
+            trim_start,
+            trim_end,
+        }
+    }
+
+    /// The validated trim bounds for the request. If both parse but start >= end
+    /// the range is empty and yt-dlp would fail the whole download, so drop the
+    /// trim and fall back to the full file instead of silently failing.
+    fn trim_window(&self) -> (Option<i32>, Option<i32>) {
+        let start = Self::parse_time(&self.trim_start_str);
+        let end = Self::parse_time(&self.trim_end_str);
+        match (start, end) {
+            (Some(s), Some(e)) if s >= e => (None, None),
+            _ => (start, end),
         }
     }
 
@@ -1303,8 +1316,14 @@ impl YoinkApp {
         for (url, w, h, rgba) in engine.take_search_thumbs() {
             // A thumbnail of an older search has no hit to go with any more.
             if self.search_hits.iter().any(|hit| hit.url == url) {
-                let image =
-                    egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                // Guard the engine's buffer: ColorImage::from_rgba_unmultiplied
+                // asserts w*h*4 == len, so a malformed/partial decode would panic
+                // and take down the whole UI (same guard as the logo/thumbnail sites).
+                let (w, h) = (w as usize, h as usize);
+                if w == 0 || h == 0 || rgba.len() != w * h * 4 {
+                    continue;
+                }
+                let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
                 let tex = ui.ctx().load_texture(
                     format!("yoink-search-{url}"),
                     image,
@@ -1877,7 +1896,13 @@ impl YoinkApp {
     /// Upload the card thumbnails (history and queue) that arrived.
     fn take_card_thumbs(&mut self, ui: &egui::Ui, engine: &dyn DownloadEngine) {
         for (key, w, h, rgba) in engine.take_thumbs() {
-            let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+            // Guard the engine's buffer (see the search-thumb site): a mismatched
+            // w*h*4 vs len would panic egui and crash the UI.
+            let (w, h) = (w as usize, h as usize);
+            if w == 0 || h == 0 || rgba.len() != w * h * 4 {
+                continue;
+            }
+            let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
             let tex = ui.ctx().load_texture(
                 format!("yoink-card-{key}"),
                 image,

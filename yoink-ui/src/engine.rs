@@ -366,9 +366,10 @@ pub trait DownloadEngine {
     fn take_tag_candidates(&self) -> Option<Vec<TagResult>> {
         None
     }
-    /// Apply chosen/edited tags to a history entry's file (`fields` is the JSON
-    /// `{title,artist,album,year,cover_url}`): write tags + cover, relocate into
-    /// Artist/Album if that's on, and update the entry. Android only.
+    /// Apply chosen/edited tags to a history entry's file. `fields` is a
+    /// U+001F-delimited record in this order: title, artist, album, year,
+    /// cover_url (NOT JSON). Write tags + cover, relocate into Artist/Album if
+    /// that's on, and update the entry. Android only.
     fn tag_apply(&self, _id: &str, _fields: &str) {}
     /// Empty the history (the files stay where they are).
     fn history_clear(&self) {}

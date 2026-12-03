@@ -1028,9 +1028,18 @@ object Engine {
         }
     }
 
-    // Download the update APK to the cache dir (https only, size-capped).
+    // Download the update APK to the cache dir (https + github host only, size-capped).
     private fun downloadApk(url: String): File? {
         if (!url.startsWith("https://")) return null
+        // Pin the asset host (defense-in-depth on top of the minisign check): a
+        // tampered latest.json can't point the fetch at an arbitrary server.
+        // GitHub redirects the release asset to its CDN, so redirects stay enabled.
+        val host = try {
+            URL(url).host?.lowercase()
+        } catch (_: Exception) {
+            null
+        }
+        if (host != "github.com") return null
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
