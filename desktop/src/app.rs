@@ -649,10 +649,6 @@ impl App {
                 Evt::UpdateProgress(pct) => self.update_progress = Some(pct),
                 Evt::UpdateInstalled(path) => {
                     self.minter.shutdown();
-                    // process::exit skips Drop, so free the backend child + its
-                    // port explicitly — otherwise the relaunched instance can't
-                    // bind :8756 (or silently reuses the stale one).
-                    self.backend.shutdown();
                     // Linux: relaunch the swapped-in AppImage, but *after* this
                     // process is gone. A detached `sh` (own process group, so it
                     // survives our exit) waits a moment, then execs the new binary.
