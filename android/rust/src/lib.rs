@@ -370,6 +370,12 @@ pub unsafe extern "system" fn JNI_OnLoad(
     android_logger::init_once(
         android_logger::Config::default().with_max_level(log::LevelFilter::Info),
     );
+    // Log panics (message + location) to logcat before the process aborts, so an
+    // otherwise-silent crash — e.g. the reported intermittent font/glyph-atlas
+    // panic on some GPUs — leaves a diagnosable trace in a bug report.
+    std::panic::set_hook(Box::new(|info| {
+        log::error!("RUST PANIC: {info}");
+    }));
     if let Ok(vm) = JavaVM::from_raw(vm) {
         if let Ok(mut env) = vm.get_env() {
             if let Ok(cls) = env.find_class("com/yoink/android/Engine") {
