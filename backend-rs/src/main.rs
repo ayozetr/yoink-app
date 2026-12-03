@@ -622,7 +622,9 @@ async fn fetch_info_response(
     url: &str,
     settings: &AppSettings,
 ) -> Result<InfoResponse, (bool, String)> {
-    let base = ["-J", "--flat-playlist", "--no-warnings", url];
+    // `--` terminates option parsing so a URL that begins with `-` can't be read
+    // as a yt-dlp flag (arg injection). The handler also rejects non-http URLs.
+    let base = ["-J", "--flat-playlist", "--no-warnings", "--", url];
     let stdout = run_ytdlp_json(&base, settings).await?;
     let mut j: Value =
         serde_json::from_slice(&stdout).map_err(|e| (false, format!("bad yt-dlp JSON: {e}")))?;
@@ -663,6 +665,14 @@ async fn fetch_info_response(
 }
 
 async fn info(Json(req): Json<InfoRequest>) -> Result<Json<InfoResponse>, (StatusCode, String)> {
+    // Only real URLs reach yt-dlp here — mirrors the download path, and stops a
+    // `-`-leading value from being parsed as a flag even before the `--` guard.
+    if !is_http_url(&req.url) {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "not an http(s) URL".to_string(),
+        ));
+    }
     let settings = load_settings();
     fetch_info_response(&req.url, &settings)
         .await
@@ -1624,6 +1634,17 @@ async fn get_settings() -> Json<AppSettings> {
 async fn put_settings(
     Json(s): Json<AppSettings>,
 ) -> Result<Json<AppSettings>, (StatusCode, String)> {
+    // The template becomes the yt-dlp `-o` name; yt-dlp doesn't strip `..`/absolute
+    // paths, so a crafted template could write outside the download dir. Keep it a
+    // relative name with no parent-dir escape (yt-dlp already sanitizes the field
+    // *values* it expands, so this only has to constrain the template's structure).
+    let tmpl = s.filename_template.trim();
+    if std::path::Path::new(tmpl).is_absolute() || tmpl.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "filename template must be a relative name without `..`".to_string(),
+        ));
+    }
     save_settings(&s).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     // The PO-token source may have changed — drop any cached session token.
     po_token::clear_cache();
@@ -1886,6 +1907,17 @@ async fn open_path(Json(req): Json<OpenRequest>) -> Result<Json<Value>, (StatusC
     let target = match &req.path {
         Some(p) => {
             let t = std::path::PathBuf::from(p);
+            // Reject `..` before canonicalize (which only resolves it for paths
+            // that exist) so a non-existent `dl/../../etc` can't slip the
+            // starts_with check — mirrors path_in_download_dir.
+            if t.components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "path is outside the download directory".into(),
+                ));
+            }
             let t = t.canonicalize().unwrap_or(t);
             if t != dl && !t.starts_with(&dl) {
                 return Err((
@@ -1907,7 +1939,16 @@ async fn open_path(Json(req): Json<OpenRequest>) -> Result<Json<Value>, (StatusC
     } else {
         target
     };
-    let _ = std::process::Command::new("xdg-open").arg(&to_open).spawn();
+    // Per-OS file-manager opener (the app ships on Linux and Windows; xdg-open
+    // doesn't exist on Windows/macOS, where "open folder"/"reveal" silently no-op'd).
+    let opener = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(opener).arg(&to_open).spawn();
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }
 
@@ -2028,9 +2069,12 @@ async fn soundcloud_lossless_match(
     let candidates = ytdlp_entries(&format!("scsearch5:{query}"), settings).await;
     let (best, _) = matching::best_match(title, artists, duration_ms, &candidates)?;
     let url = cand_url(best)?;
-    let out = run_ytdlp_json(&["-J", "--no-warnings", "--skip-download", &url], settings)
-        .await
-        .ok()?;
+    let out = run_ytdlp_json(
+        &["-J", "--no-warnings", "--skip-download", "--", &url],
+        settings,
+    )
+    .await
+    .ok()?;
     let full: Value = serde_json::from_slice(&out).ok()?;
     formats_lossless(full.get("formats")).then_some(url)
 }
@@ -2241,7 +2285,20 @@ async fn autotag_apply(Json(req): Json<ApplyRequest>) -> Result<Json<Value>, (St
         ));
     }
     let cover = match req.cover_url.as_deref() {
-        Some(u) if !u.is_empty() => autotag::fetch_cover(u).await,
+        // SSRF guard: a caller (the API is unauthenticated on 127.0.0.1) could pass
+        // an internal cover_url whose bytes then get embedded and read back via
+        // /api/media/cover. Only fetch http(s) covers from a public host — same
+        // guard the thumbnail proxy uses. (A public host that *redirects* inward is
+        // a lower-risk residual, like the proxy's; tracked in the audit notes.)
+        Some(u) if !u.is_empty() => match reqwest::Url::parse(u) {
+            Ok(url)
+                if matches!(url.scheme(), "http" | "https")
+                    && !crate::po_token::host_is_blocked(url.host_str()).await =>
+            {
+                autotag::fetch_cover(u).await
+            }
+            _ => None,
+        },
         _ => None,
     };
     // Capture the tagged fields before they move into ApplyFields (needed for the

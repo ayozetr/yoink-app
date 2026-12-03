@@ -92,31 +92,42 @@ impl Backend {
         // Supervisor: if the backend stops responding (crash/kill, or a first
         // spawn that failed), reap it and respawn so the app self-heals.
         let (c, sd) = (child.clone(), shutdown.clone());
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(3));
-            if sd.load(Ordering::Relaxed) {
-                break;
-            }
-            if responding() {
-                continue;
-            }
-            {
-                let mut guard = match c.lock() {
-                    Ok(g) => g,
-                    Err(_) => break,
-                };
-                // Drop may have set shutdown (and killed the child) while we waited
-                // for the lock — re-check so we don't spawn an orphan after exit.
+        std::thread::spawn(move || {
+            // Back off as consecutive respawns keep failing, so a missing or
+            // crash-looping backend doesn't churn processes every 3s forever.
+            // Healthy polling stays at 3s; the delay grows 3→6→…→60s while down
+            // and resets the moment the backend answers again.
+            let mut failures: u32 = 0;
+            loop {
+                let wait = (3u64 << failures.min(5)).min(60);
+                std::thread::sleep(Duration::from_secs(wait));
                 if sd.load(Ordering::Relaxed) {
                     break;
                 }
-                if let Some(mut dead) = guard.take() {
-                    let _ = dead.kill();
-                    let _ = dead.wait(); // reap before replacing
+                if responding() {
+                    failures = 0;
+                    continue;
                 }
-                *guard = spawn_backend();
+                {
+                    let mut guard = match c.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    // Drop may have set shutdown (and killed the child) while we
+                    // waited for the lock — re-check so we don't spawn an orphan
+                    // after exit.
+                    if sd.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Some(mut dead) = guard.take() {
+                        let _ = dead.kill();
+                        let _ = dead.wait(); // reap before replacing
+                    }
+                    *guard = spawn_backend();
+                }
+                await_ready();
+                failures = failures.saturating_add(1);
             }
-            await_ready();
         });
 
         Backend { child, shutdown }
