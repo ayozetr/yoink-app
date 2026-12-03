@@ -1910,8 +1910,7 @@ async fn open_path(Json(req): Json<OpenRequest>) -> Result<Json<Value>, (StatusC
             // Reject `..` before canonicalize (which only resolves it for paths
             // that exist) so a non-existent `dl/../../etc` can't slip the
             // starts_with check — mirrors path_in_download_dir.
-            if t
-                .components()
+            if t.components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
             {
                 return Err((
@@ -2070,9 +2069,12 @@ async fn soundcloud_lossless_match(
     let candidates = ytdlp_entries(&format!("scsearch5:{query}"), settings).await;
     let (best, _) = matching::best_match(title, artists, duration_ms, &candidates)?;
     let url = cand_url(best)?;
-    let out = run_ytdlp_json(&["-J", "--no-warnings", "--skip-download", "--", &url], settings)
-        .await
-        .ok()?;
+    let out = run_ytdlp_json(
+        &["-J", "--no-warnings", "--skip-download", "--", &url],
+        settings,
+    )
+    .await
+    .ok()?;
     let full: Value = serde_json::from_slice(&out).ok()?;
     formats_lossless(full.get("formats")).then_some(url)
 }

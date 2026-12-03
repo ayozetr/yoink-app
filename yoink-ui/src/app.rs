@@ -1065,7 +1065,8 @@ impl YoinkApp {
                     }
                     heights.sort_unstable_by(|a, b| b.cmp(a));
                     heights.dedup();
-                    let mut qlabels: Vec<String> = heights.iter().map(|h| quality_label(*h)).collect();
+                    let mut qlabels: Vec<String> =
+                        heights.iter().map(|h| quality_label(*h)).collect();
                     qlabels.push(qbest.to_string());
                     // Keep the selection valid for this content (a saved "1080p HD"
                     // or an untranslated "Mejor" resets to the current "Best").
