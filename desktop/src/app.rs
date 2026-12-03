@@ -238,8 +238,10 @@ pub struct App {
     tab: Tab,
     url: String,
     prev_url: String, // last-seen url, to detect edits without relying on changed()
-    prev_source: String, // last-seen search source, to re-search when it changes
-    searching: bool,  // a search query is debouncing or in flight (shows a spinner)
+    analyze_pending: Option<std::time::Instant>, // debounce: auto-analyze a typed/pasted URL once it settles
+    last_analyze: String, // the URL last sent to analyze(), so we don't re-analyze it
+    prev_source: String,  // last-seen search source, to re-search when it changes
+    searching: bool,      // a search query is debouncing or in flight (shows a spinner)
     kind: String,
     quality: String,
     container: String,
@@ -387,6 +389,8 @@ impl App {
             tab: Tab::Inicio,
             url: String::new(),
             prev_url: String::new(),
+            analyze_pending: None,
+            last_analyze: String::new(),
             prev_source: "youtube".into(),
             searching: false,
             kind: "video".into(),
@@ -645,12 +649,25 @@ impl App {
                 Evt::UpdateProgress(pct) => self.update_progress = Some(pct),
                 Evt::UpdateInstalled(path) => {
                     self.minter.shutdown();
-                    // Linux: the AppImage was swapped in place — relaunch it.
+                    // Linux: relaunch the swapped-in AppImage, but *after* this
+                    // process is gone. A detached `sh` (own process group, so it
+                    // survives our exit) waits a moment, then execs the new binary.
+                    // Without the delay the new instance starts while our single-
+                    // instance socket is still live, sees "another instance", and
+                    // quietly exits — the "updated but never reopened" bug.
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        use std::os::unix::process::CommandExt;
+                        let _ = std::process::Command::new("sh")
+                            .arg("-c")
+                            .arg(r#"sleep 1; exec "$0""#)
+                            .arg(&path)
+                            .process_group(0)
+                            .spawn();
+                    }
                     // Windows: the NSIS installer is already running; it replaces
                     // the (locked) files once we exit and relaunches the app, so
                     // here we just quit to release the locks.
-                    #[cfg(not(target_os = "windows"))]
-                    let _ = std::process::Command::new(&path).spawn();
                     #[cfg(target_os = "windows")]
                     let _ = &path;
                     std::process::exit(0);
@@ -963,6 +980,10 @@ impl App {
         if url.is_empty() {
             return;
         }
+        // Remember what we analyzed so the auto-analyze debounce doesn't re-fire
+        // for the same URL (and cancel any pending auto-analyze).
+        self.analyze_pending = None;
+        self.last_analyze = url.clone();
         self.preview = Preview::None;
         self.status = Status::Analyzing;
         self.search_results.clear();
@@ -1455,13 +1476,30 @@ impl eframe::App for App {
         // live search dropdown stayed empty.
         let source_changed = self.source != self.prev_source;
         if self.url != self.prev_url || source_changed {
+            // A big jump in length is a paste (vs. typing one char) — paste a URL
+            // and it's analyzed at once; type one and we wait for it to settle.
+            let pasted = self.url.trim().len() > self.prev_url.trim().len() + 8;
             self.prev_url = self.url.clone();
             self.prev_source = self.source.clone();
             let q = self.url.trim();
-            if q.is_empty() || is_url(q) {
+            let is_u = is_url(q);
+            let empty = q.is_empty();
+            let is_new = q != self.last_analyze;
+            if empty || is_u {
                 self.search_results.clear();
                 self.search_pending = None;
                 self.searching = false;
+                self.analyze_pending = None;
+                // Auto-analyze a URL that landed in the field, once (paste → now,
+                // typing → debounced below), so the user never has to press Enter
+                // or the Analyze button for a pasted link.
+                if is_u && is_new {
+                    if pasted {
+                        self.analyze();
+                    } else {
+                        self.analyze_pending = Some(std::time::Instant::now());
+                    }
+                }
             } else {
                 self.search_pending = Some(std::time::Instant::now());
                 self.searching = true; // show the spinner until results land
@@ -1482,6 +1520,17 @@ impl eframe::App for App {
                         query: q,
                         source: self.source.clone(),
                     });
+                }
+            }
+        }
+        // Debounced auto-analyze: fire once a typed URL settles (a paste was
+        // already analyzed immediately above).
+        if let Some(at) = self.analyze_pending {
+            if at.elapsed().as_millis() > 450 {
+                self.analyze_pending = None;
+                let q = self.url.trim().to_string();
+                if is_url(&q) && q != self.last_analyze {
+                    self.analyze();
                 }
             }
         }
@@ -1643,100 +1692,133 @@ impl eframe::App for App {
                 .unwrap_or(true);
         if show_update {
             let version = self.update_available.clone().unwrap_or_default();
-            egui::Panel::top("update")
-                .show_separator_line(false)
-                .frame(
+            // A compact floating toast in the bottom-left corner, instead of the
+            // old full-width bar that pushed the whole page down.
+            egui::Area::new(egui::Id::unique("update-toast"))
+                .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(16.0, -16.0))
+                .order(egui::Order::Foreground)
+                .show(ui.ctx(), |ui| {
                     egui::Frame::new()
-                        .fill(p.accent.gamma_multiply(0.18))
-                        .inner_margin(egui::Margin::symmetric(16, 8)),
-                )
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        crate::icons::show(ui, "download", 15.0, p.accent);
-                        ui.add_space(6.0);
-                        // While downloading, show progress; after a failure, show
-                        // the error. Otherwise the "new version" message.
-                        if let Some(pct) = self.update_progress {
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {}%",
-                                    tl(lang, "update.downloading"),
-                                    (pct * 100.0) as u32
-                                ))
-                                .color(p.fg),
-                            );
-                            ui.add_space(10.0);
-                            ui.add(
-                                egui::ProgressBar::new(pct)
-                                    .desired_width(160.0)
-                                    .desired_height(6.0)
-                                    .corner_radius(3),
-                            );
-                        } else if self.update_error.is_some() {
-                            ui.label(RichText::new(tl(lang, "update.failed")).color(p.fg));
-                        } else {
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {version}",
-                                    tl(lang, "update.available")
-                                ))
-                                .color(p.fg),
-                            );
-                        }
-
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if self.update_progress.is_some() {
-                                // Mid-download: no controls, just the bar.
-                                return;
-                            }
-                            if ui
-                                .add(
-                                    egui::Button::image(crate::icons::img("x", 14.0, p.fg_dim))
-                                        .frame(false),
-                                )
-                                .clicked()
-                            {
-                                self.update_dismissed = true;
-                            }
-                            ui.add_space(8.0);
-                            // In-place update when we can replace the binary (an
-                            // AppImage or the Windows .exe) and the release has a
-                            // matching asset; otherwise fall back to the releases
-                            // page. A prior failure also falls back.
-                            let can_self_update = self.update_error.is_none()
-                                && crate::api::self_update_target().is_some()
-                                && self.update_asset_url.is_some()
-                                && self.update_signature.is_some();
-                            let label = if can_self_update {
-                                tl(lang, "update.install")
-                            } else {
-                                tl(lang, "update.view")
-                            };
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new(label).color(p.accent_fg))
-                                        .fill(p.accent)
-                                        .corner_radius(8),
-                                )
-                                .clicked()
-                            {
-                                if can_self_update {
-                                    self.update_progress = Some(0.0);
-                                    self.backend.send(Cmd::SelfUpdate {
-                                        url: self.update_asset_url.clone().unwrap_or_default(),
-                                        signature: self
-                                            .update_signature
-                                            .clone()
-                                            .unwrap_or_default(),
-                                    });
+                        .fill(p.surface_hi)
+                        .corner_radius(12)
+                        .stroke(egui::Stroke::new(1.0, p.accent.gamma_multiply(0.5)))
+                        .shadow(egui::epaint::Shadow {
+                            offset: [0, 6],
+                            blur: 24,
+                            spread: 0,
+                            color: egui::Color32::from_black_alpha(120),
+                        })
+                        .inner_margin(egui::Margin::symmetric(14, 12))
+                        .show(ui, |ui| {
+                            ui.set_max_width(300.0);
+                            ui.vertical(|ui| {
+                                // Row 1: icon + message, with a dismiss ✕ on the
+                                // right (hidden mid-download).
+                                ui.horizontal(|ui| {
+                                    crate::icons::show(ui, "download", 15.0, p.accent);
+                                    ui.add_space(6.0);
+                                    if let Some(pct) = self.update_progress {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} {}%",
+                                                tl(lang, "update.downloading"),
+                                                (pct * 100.0) as u32
+                                            ))
+                                            .color(p.fg),
+                                        );
+                                    } else if self.update_error.is_some() {
+                                        ui.label(
+                                            RichText::new(tl(lang, "update.failed")).color(p.fg),
+                                        );
+                                    } else {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} {version}",
+                                                tl(lang, "update.available")
+                                            ))
+                                            .color(p.fg),
+                                        );
+                                    }
+                                    if self.update_progress.is_none() {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .add(
+                                                        egui::Button::image(crate::icons::img(
+                                                            "x", 13.0, p.fg_dim,
+                                                        ))
+                                                        .frame(false),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    self.update_dismissed = true;
+                                                }
+                                            },
+                                        );
+                                    }
+                                });
+                                // Row 2: the progress bar, or the action button.
+                                if let Some(pct) = self.update_progress {
+                                    ui.add_space(8.0);
+                                    ui.add(
+                                        egui::ProgressBar::new(pct)
+                                            .desired_width(272.0)
+                                            .desired_height(6.0)
+                                            .corner_radius(3),
+                                    );
                                 } else {
-                                    open_url(
-                                        "https://github.com/ayozetr/yoink-app/releases/latest",
+                                    ui.add_space(10.0);
+                                    // In-place update when we can replace the binary
+                                    // (an AppImage or the Windows .exe) and the
+                                    // release has a matching asset; otherwise fall
+                                    // back to the releases page. A prior failure also
+                                    // falls back.
+                                    let can_self_update = self.update_error.is_none()
+                                        && crate::api::self_update_target().is_some()
+                                        && self.update_asset_url.is_some()
+                                        && self.update_signature.is_some();
+                                    let label = if can_self_update {
+                                        tl(lang, "update.install")
+                                    } else {
+                                        tl(lang, "update.view")
+                                    };
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new(label).color(p.accent_fg),
+                                                    )
+                                                    .fill(p.accent)
+                                                    .corner_radius(8),
+                                                )
+                                                .clicked()
+                                            {
+                                                if can_self_update {
+                                                    self.update_progress = Some(0.0);
+                                                    self.backend.send(Cmd::SelfUpdate {
+                                                        url: self
+                                                            .update_asset_url
+                                                            .clone()
+                                                            .unwrap_or_default(),
+                                                        signature: self
+                                                            .update_signature
+                                                            .clone()
+                                                            .unwrap_or_default(),
+                                                    });
+                                                } else {
+                                                    open_url(
+                                                        "https://github.com/ayozetr/yoink-app/releases/latest",
+                                                    );
+                                                }
+                                            }
+                                        },
                                     );
                                 }
-                            }
+                            });
                         });
-                    });
                 });
         }
 
@@ -2723,10 +2805,24 @@ impl App {
                         if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             self.analyze();
                         }
-                        let _ = ui.add(
-                            egui::Button::image(crate::icons::img("paste", 15.0, p.fg_dim))
-                                .frame(false),
-                        );
+                        if ui
+                            .add(
+                                egui::Button::image(crate::icons::img("paste", 15.0, p.fg_dim))
+                                    .frame(false),
+                            )
+                            .clicked()
+                        {
+                            // Paste from the clipboard and analyze straight away.
+                            if let Ok(text) =
+                                arboard::Clipboard::new().and_then(|mut c| c.get_text())
+                            {
+                                let text = text.trim().to_string();
+                                if !text.is_empty() {
+                                    self.url = text;
+                                    self.analyze();
+                                }
+                            }
+                        }
                     });
                 });
             ui.add_space(8.0);
