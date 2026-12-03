@@ -21,6 +21,9 @@ egui = "0.37.0"
 # system's color emoji font instead of as boxes; eframe doesn't turn it on.
 epaint = { version = "0.37.0", default-features = false, features = ["color_fonts"] }
 egui_extras = { version = "0.37.0", features = ["all_loaders"] }
+# Read the clipboard for the paste button (egui only writes it); already pulled in
+# transitively by eframe, so this adds no new dependency.
+arboard = "3"
 image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "webp"] }
 tokio = { version = "1.43.0", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-tungstenite = "0.30.0"

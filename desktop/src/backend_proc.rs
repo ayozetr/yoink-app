@@ -175,8 +175,11 @@ fn spawn_backend() -> Option<Child> {
     cmd.spawn().ok()
 }
 
-impl Drop for Backend {
-    fn drop(&mut self) {
+impl Backend {
+    /// Stop the supervisor and kill the backend child (idempotent). Call this
+    /// before `std::process::exit`, which skips `Drop` and would otherwise leak
+    /// the child and keep the backend port held against a relaunch.
+    pub fn shutdown(&self) {
         use std::sync::atomic::Ordering;
         self.shutdown.store(true, Ordering::Relaxed); // stop the supervisor respawning
         if let Ok(mut guard) = self.child.lock() {
@@ -185,5 +188,11 @@ impl Drop for Backend {
                 let _ = c.wait();
             }
         }
+    }
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
