@@ -240,8 +240,8 @@ pub struct App {
     prev_url: String, // last-seen url, to detect edits without relying on changed()
     analyze_pending: Option<std::time::Instant>, // debounce: auto-analyze a typed/pasted URL once it settles
     last_analyze: String, // the URL last sent to analyze(), so we don't re-analyze it
-    prev_source: String, // last-seen search source, to re-search when it changes
-    searching: bool,  // a search query is debouncing or in flight (shows a spinner)
+    prev_source: String,  // last-seen search source, to re-search when it changes
+    searching: bool,      // a search query is debouncing or in flight (shows a spinner)
     kind: String,
     quality: String,
     container: String,
@@ -2817,7 +2817,8 @@ impl App {
                             .clicked()
                         {
                             // Paste from the clipboard and analyze straight away.
-                            if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text())
+                            if let Ok(text) =
+                                arboard::Clipboard::new().and_then(|mut c| c.get_text())
                             {
                                 let text = text.trim().to_string();
                                 if !text.is_empty() {
