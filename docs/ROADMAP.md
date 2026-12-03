@@ -31,8 +31,8 @@ Changes on `main` not yet in a tagged release:
   [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android) through
   JNI, with the full downloader (video/audio formats, music import + auto-tag,
   playlists, queue, SponsorBlock, trimming, 14 languages, onboarding) and a
-  **sideloaded, self-updating signed APK** distributed via GitHub releases,
-  Obtainium and IzzyOnDroid. The Linux AppImage also stopped bundling `libwayland`
+  **sideloaded, self-updating signed APK** distributed via GitHub releases and
+  Obtainium. The Linux AppImage also stopped bundling `libwayland`
   (so it starts on rolling distros under Wayland) and is now smoke-tested on five
   distributions in CI.
 - **5.1.1** (2026-11-29) — The AppImage bundles `libxkbcommon-x11`, so it starts on
@@ -148,9 +148,11 @@ Not committed to a release; picked up as capacity allows.
   source and bundles yt-dlp + ffmpeg, with the in-app updater disabled (Flatpak
   manages updates through Flathub) and the right sandbox permissions (downloads
   folder, tray).
-- **Wider Android reach** — the official F-Droid repo (harder than IzzyOnDroid: it
-  builds from source and would flag the bundled yt-dlp/Python/ffmpeg binaries),
-  once the IzzyOnDroid listing is settled.
+- **Wider Android reach** — catalog inclusion looks unlikely: IzzyOnDroid declined
+  (the ~65 MB bundled yt-dlp/Python/ffmpeg runtime is over their per-app size
+  limit, plus their LLM-assistance policy), and the official F-Droid repo is harder
+  still (builds from source, flags the same bundled binaries). Distribution stays
+  GitHub releases + Obtainium.
 - **Windows on ARM64 (native)** — the x64 build already runs on Snapdragon Win11
   via emulation; a native `aarch64-pc-windows-msvc` build is feasible and mostly
   needs an ARM64 runner and a `latest.json` entry.

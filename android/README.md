@@ -20,8 +20,8 @@ closes overlays.
 Distribution mirrors the desktop app: a sideloaded, signed APK that **self-updates
 from GitHub releases** (the Play Store bans yt-dlp apps), verifying the signature
 before installing. Install via [Obtainium](https://github.com/ImranR98/Obtainium)
-(tracks GitHub releases), IzzyOnDroid (F-Droid-compatible, inclusion in progress),
-or the direct APK. The store listing lives in `fastlane/metadata/android/{en-US,es}/`.
+(tracks GitHub releases) or the direct APK. The listing metadata lives in
+`fastlane/metadata/android/{en-US,es}/`.
 
 ## Architecture
 
@@ -39,7 +39,7 @@ android/
 │           ├── History.kt / Queue.kt / Notifications.kt / PoTokenMinter.kt
 │           └── …
 ├── minter/                     # bgutils-js PO-token minter, built to assets/po_minter.js
-├── fastlane/metadata/android/  # store listing (IzzyOnDroid/F-Droid): en-US + es
+├── fastlane/metadata/android/  # listing metadata (fastlane layout): en-US + es
 └── build_rust.sh               # builds the Rust crate per ABI into app/src/main/jniLibs
 ```
 
@@ -81,7 +81,7 @@ cards and search; download options honoured over JNI; All-files storage with an
 in-app folder picker; persisted prefs + history; the share-to-Yoink intent; music
 import + auto-tagging + the manual tag panel + Artist/Album folders; SponsorBlock,
 trim, aria2c, PO-token minting; APK self-update from GitHub releases; and per-ABI
-APK splits. In progress: store listings (Obtainium + IzzyOnDroid) and the signed
-release pipeline. Intentionally out of scope on mobile: VR immersive handling and
+APK splits, and a signed, self-updating release pipeline (GitHub releases +
+Obtainium). Intentionally out of scope on mobile: VR immersive handling and
 `.nfo` sidecars (headset / media-server workflows). Optional future work: migrating
 `NativeActivity` → `GameActivity` for better lifecycle/IME handling.

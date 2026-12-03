@@ -80,8 +80,6 @@ Pick whichever you prefer:
   app once and it tracks new releases for you. Use the deep link
   `obtainium://add/https://github.com/ayozetr/yoink-app`, or in Obtainium paste
   `https://github.com/ayozetr/yoink-app` as a GitHub source.
-- **[IzzyOnDroid](https://apt.izzysoft.de/fdroid/)** — a free-software repository
-  compatible with F-Droid clients (inclusion in progress).
 - **Direct APK** — download the `*-android-arm64.apk` (or your device's ABI) from
   the [latest release](https://github.com/ayozetr/yoink-app/releases/latest) and
   open it. The app checks for newer releases and can update itself in place.

@@ -120,7 +120,7 @@ keep both sides in sync.
 ├── android/                  # the native Android app (see android/README.md)
 │   ├── rust/                 #   egui UI + JNI bridge (cdylib → libyoink_android.so)
 │   ├── app/                  #   Gradle/Kotlin shell over youtubedl-android (Engine.kt, …)
-│   └── fastlane/metadata/    #   store listing (IzzyOnDroid/F-Droid), en-US + es
+│   └── fastlane/metadata/    #   listing metadata (fastlane layout), en-US + es
 └── scripts/                  # build_ffmpeg.sh, build_core.py, build_egui_appimage.sh,
                               #   make_latest_json_egui.py, gen_licenses.py, smoke_test.sh,
                               #   yoink (CLI)
