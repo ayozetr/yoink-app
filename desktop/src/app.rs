@@ -1694,7 +1694,7 @@ impl eframe::App for App {
             let version = self.update_available.clone().unwrap_or_default();
             // A compact floating toast in the bottom-left corner, instead of the
             // old full-width bar that pushed the whole page down.
-            egui::Area::new(egui::Id::new("update-toast"))
+            egui::Area::new(egui::Id::unique("update-toast"))
                 .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(16.0, -16.0))
                 .order(egui::Order::Foreground)
                 .show(ui.ctx(), |ui| {
