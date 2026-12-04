@@ -30,8 +30,8 @@ jobs:
     name: Vendor cargo sources
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Generate cargo-sources.json + CI manifest
@@ -70,7 +70,7 @@ jobs:
                   ]
           yaml.safe_dump(m, open("ci-manifest.yml", "w"), sort_keys=False)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: flatpak-sources
           path: |
@@ -86,8 +86,8 @@ jobs:
       image: bilelmoussaoui/flatpak-github-actions:freedesktop-24.08
       options: --privileged
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: flatpak-sources
           path: packaging/flatpak/
