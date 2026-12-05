@@ -622,9 +622,11 @@ async fn fetch_info_response(
     url: &str,
     settings: &AppSettings,
 ) -> Result<InfoResponse, (bool, String)> {
-    // `--` terminates option parsing so a URL that begins with `-` can't be read
-    // as a yt-dlp flag (arg injection). The handler also rejects non-http URLs.
-    let base = ["-J", "--flat-playlist", "--no-warnings", "--", url];
+    // No `--` here: run_ytdlp_json appends the cookie/PO-token options *after*
+    // `base`, so a `--` would push them past end-of-options and break them. The
+    // info() handler already rejects non-http URLs (is_http_url), which is what
+    // stops a `-`-leading URL from being read as a flag.
+    let base = ["-J", "--flat-playlist", "--no-warnings", url];
     let stdout = run_ytdlp_json(&base, settings).await?;
     let mut j: Value =
         serde_json::from_slice(&stdout).map_err(|e| (false, format!("bad yt-dlp JSON: {e}")))?;
@@ -2069,12 +2071,9 @@ async fn soundcloud_lossless_match(
     let candidates = ytdlp_entries(&format!("scsearch5:{query}"), settings).await;
     let (best, _) = matching::best_match(title, artists, duration_ms, &candidates)?;
     let url = cand_url(best)?;
-    let out = run_ytdlp_json(
-        &["-J", "--no-warnings", "--skip-download", "--", &url],
-        settings,
-    )
-    .await
-    .ok()?;
+    let out = run_ytdlp_json(&["-J", "--no-warnings", "--skip-download", &url], settings)
+        .await
+        .ok()?;
     let full: Value = serde_json::from_slice(&out).ok()?;
     formats_lossless(full.get("formats")).then_some(url)
 }
