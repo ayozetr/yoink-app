@@ -249,6 +249,15 @@ pub trait DownloadEngine {
     /// Download, verify (minisign) and install the pending update. Default: no-op.
     fn install_update(&self) {}
 
+    /// Progress of an update install in flight (Android): `Some(pct)` where
+    /// `0..=99` is the download percent, `100` means it's been handed to the
+    /// system installer, and a negative value means it failed; `None` when no
+    /// install is running. Lets the update toast show a live state instead of
+    /// looking like nothing happened. Default: none.
+    fn update_progress(&self) -> Option<i32> {
+        None
+    }
+
     /// Whether the first-launch welcome/permissions flow should run, read once at
     /// startup (Android: true until the user finishes it). Default: never.
     fn take_onboarding(&self) -> bool {

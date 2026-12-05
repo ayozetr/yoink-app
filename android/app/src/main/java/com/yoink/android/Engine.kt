@@ -61,6 +61,11 @@ object Engine {
     @JvmStatic
     external fun nativeProgress(pct: Int, line: String)
 
+    // Self-update progress for the UI's update toast (separate from the download
+    // progress log): 0..=99 downloading, 100 handed to the installer, <0 failed.
+    @JvmStatic
+    external fun nativeUpdateProgress(pct: Int)
+
     // Hands the Rust UI the system-bar heights (px) so it can inset its chrome
     // out from under the status/navigation bars (see App.onCreate).
     @JvmStatic
@@ -907,23 +912,24 @@ object Engine {
         val update = pendingUpdate ?: return
         io.execute {
             try {
-                report(0, "descargando actualización…")
-                val apk = downloadApk(update.first)
+                reportUpdate(0)
+                val apk = downloadApk(update.first) { pct -> reportUpdate(pct.coerceIn(0, 99)) }
                 if (apk == null) {
-                    report(-1, "no se pudo descargar la actualización")
+                    reportUpdate(-1)
+                    Log.w("yoink", "update download failed")
                     return@execute
                 }
                 if (!nativeVerifyApk(apk.absolutePath, update.second)) {
                     apk.delete()
-                    report(-1, "firma de la actualización no válida")
+                    reportUpdate(-1)
                     Log.w("yoink", "update signature verification failed")
                     return@execute
                 }
                 installApk(App.appContext, apk)
-                report(100, "confirma la instalación")
+                reportUpdate(100)
             } catch (t: Throwable) {
                 Log.e("yoink", "installUpdate failed", t)
-                report(-1, "error al actualizar: ${t.message}")
+                reportUpdate(-1)
             }
         }
     }
@@ -1029,7 +1035,7 @@ object Engine {
     }
 
     // Download the update APK to the cache dir (https + github host only, size-capped).
-    private fun downloadApk(url: String): File? {
+    private fun downloadApk(url: String, onProgress: (Int) -> Unit = {}): File? {
         if (!url.startsWith("https://")) return null
         // Pin the asset host (defense-in-depth on top of the minisign check): a
         // tampered latest.json can't point the fetch at an arbitrary server.
@@ -1048,8 +1054,10 @@ object Engine {
                 instanceFollowRedirects = true
             }
             if (conn.responseCode !in 200..299) return null
+            val len = conn.contentLengthLong
             val out = File(App.appContext.cacheDir, "update.apk")
             var total = 0L
+            var lastPct = -1
             conn.inputStream.use { input ->
                 out.outputStream().use { o ->
                     val buf = ByteArray(64 * 1024)
@@ -1059,6 +1067,13 @@ object Engine {
                         total += n
                         if (total > 300L * 1024 * 1024) return null // sanity cap
                         o.write(buf, 0, n)
+                        if (len > 0) {
+                            val pct = ((total * 100) / len).toInt()
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
+                            }
+                        }
                     }
                 }
             }
@@ -1098,6 +1113,21 @@ object Engine {
             Log.e("yoink", "nativeProgress failed", t)
         }
     }
+
+    // Surface self-update progress to the UI's update toast (separate from the
+    // download progress log): 0..=99 downloading, 100 handed to the installer,
+    // <0 failed.
+    fun reportUpdate(pct: Int) {
+        try {
+            nativeUpdateProgress(pct)
+        } catch (t: Throwable) {
+            Log.e("yoink", "nativeUpdateProgress failed", t)
+        }
+    }
+
+    // Clear the update toast's progress back to idle (shows the "Actualizar"
+    // button again), e.g. when the user cancels the system installer.
+    fun resetUpdateProgress() = reportUpdate(Int.MIN_VALUE)
 
     // Blocks until the engine finishes its one-time init (unpacking Python +
     // updating yt-dlp), or the timeout. Analysis fired at share/launch time

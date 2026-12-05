@@ -30,9 +30,16 @@ class InstallReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> Log.i("yoink", "update installed")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                // The user dismissed the system installer — drop the toast's
+                // progress so it shows the "Actualizar" button again.
+                Log.i("yoink", "update install canceled")
+                Engine.resetUpdateProgress()
+            }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Log.w("yoink", "update install failed: $msg")
+                Engine.reportUpdate(-1)
             }
         }
     }

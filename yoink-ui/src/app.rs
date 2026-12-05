@@ -252,6 +252,9 @@ pub struct YoinkApp {
     /// The newer version an update check found (e.g. "5.2.0"), shown as a banner
     /// with an "update" action. `None` when up to date.
     update_version: Option<String>,
+    /// The user closed the update toast with its X. Hides it until next launch
+    /// (the update is still installable from Ajustes).
+    update_dismissed: bool,
     /// Display family for headings, so a theme toggle can re-apply the style.
     /// Desktop passes Gloock; mobile passes its own (Proportional for now).
     heading_family: FontFamily,
@@ -332,6 +335,7 @@ impl Default for YoinkApp {
             anim_at: 0.0,
             update_checked: false,
             update_version: None,
+            update_dismissed: false,
             heading_family: FontFamily::Proportional,
         }
     }
@@ -720,6 +724,83 @@ impl YoinkApp {
             ui.add_space(6.0 + pad_bottom);
         });
 
+        // Update toast: a newer release is available. A dismissable card that
+        // floats just above the bottom nav (it used to be a banner at the top of
+        // Inicio). Tapping "Actualizar" shows live download progress so it never
+        // looks like nothing happened.
+        if let Some(ver) = self.update_version.clone() {
+            if !self.update_dismissed && !has_overlay {
+                let pal = crate::theme::palette(self.dark);
+                let progress = engine.update_progress();
+                egui::Panel::bottom("yoink_update_toast")
+                    .show_separator_line(false)
+                    .show(ui, |ui| {
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            // Same side gutters + width cap + centering as the
+                            // content column, so the card lines up with it.
+                            let avail = ui.available_width();
+                            let col = (avail - side_gutter * 2.0).clamp(0.0, CONTENT_MAX_WIDTH);
+                            let margin = ((avail - col) * 0.5).max(0.0);
+                            ui.add_space(margin);
+                            ui.allocate_ui(egui::vec2(col, 0.0), |ui| {
+                                egui::Frame::new()
+                                    .fill(pal.surface_hi)
+                                    .stroke(egui::Stroke::new(1.0, pal.accent.gamma_multiply(0.55)))
+                                    .corner_radius(egui::CornerRadius::same(14))
+                                    .inner_margin(egui::Margin::symmetric(14, 10))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        // One row, vertically centered on the tallest
+                                        // item (the button), so the icon + text line
+                                        // up with it.
+                                        ui.with_layout(
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add(crate::icons::img(
+                                                    "redownload",
+                                                    18.0,
+                                                    pal.accent,
+                                                ));
+                                                ui.add_space(4.0);
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{} {ver}",
+                                                        tl(self.lang, "m.update.available")
+                                                    ))
+                                                    .color(pal.fg)
+                                                    .strong(),
+                                                );
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        // Close (X) — far right.
+                                                        let x =
+                                                            egui::Button::image(crate::icons::img(
+                                                                "x", 16.0, pal.fg_dim,
+                                                            ))
+                                                            .frame(false);
+                                                        if ui.add(x).clicked() {
+                                                            self.update_dismissed = true;
+                                                        }
+                                                        ui.add_space(6.0);
+                                                        self.update_toast_action(
+                                                            ui, &pal, engine, progress,
+                                                        );
+                                                    },
+                                                );
+                                            },
+                                        );
+                                    });
+                            });
+                        });
+                        ui.add_space(8.0);
+                    });
+            }
+        }
+
         // Central content for the active tab, in a centered column capped at a
         // readable width: full width on a phone, centered on landscape/tablets so
         // text lines and the thumbnail don't stretch across the whole screen.
@@ -837,41 +918,60 @@ impl YoinkApp {
         }
     }
 
+    /// The right-hand control of the update toast: the "Actualizar" button when
+    /// idle, or a live status (spinner + percent while downloading, "opening
+    /// installer" once handed over, or a retry on failure) while an install runs.
+    /// Called inside a right-to-left layout, so widgets are added right to left.
+    fn update_toast_action(
+        &self,
+        ui: &mut egui::Ui,
+        pal: &crate::theme::Palette,
+        engine: &dyn DownloadEngine,
+        progress: Option<i32>,
+    ) {
+        match progress {
+            None => {
+                let action = egui::Button::new(
+                    RichText::new(tl(self.lang, "m.update.action")).color(pal.accent_fg),
+                )
+                .fill(pal.accent)
+                .corner_radius(egui::CornerRadius::same(8));
+                if ui.add(action).clicked() {
+                    engine.install_update();
+                }
+            }
+            Some(p) if p < 0 => {
+                let retry = egui::Button::new(
+                    RichText::new(tl(self.lang, "m.update.retry")).color(pal.accent_fg),
+                )
+                .fill(pal.accent)
+                .corner_radius(egui::CornerRadius::same(8));
+                if ui.add(retry).clicked() {
+                    engine.install_update();
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(tl(self.lang, "m.update.failed")).color(pal.err));
+            }
+            Some(p) if p >= 100 => {
+                ui.label(RichText::new(tl(self.lang, "m.update.installing")).color(pal.fg_dim));
+                ui.add_space(6.0);
+                ui.add(egui::Spinner::new().size(16.0).color(pal.accent));
+            }
+            Some(p) => {
+                ui.label(
+                    RichText::new(format!("{} {p}%", tl(self.lang, "m.update.downloading")))
+                        .color(pal.fg_dim),
+                );
+                ui.add_space(6.0);
+                ui.add(egui::Spinner::new().size(16.0).color(pal.accent));
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
     // ---- Inicio -----------------------------------------------------------
 
     fn inicio(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
-        // Update banner: a newer release is available.
-        if let Some(ver) = self.update_version.clone() {
-            let pal = crate::theme::palette(self.dark);
-            egui::Frame::new()
-                .fill(pal.accent.gamma_multiply(0.16))
-                .stroke(egui::Stroke::new(1.0, pal.accent.gamma_multiply(0.5)))
-                .corner_radius(egui::CornerRadius::same(12))
-                .inner_margin(egui::Margin::symmetric(14, 10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.add(crate::icons::img("redownload", 18.0, pal.accent));
-                        ui.label(
-                            RichText::new(format!("{} {ver}", tl(self.lang, "m.update.available")))
-                                .color(pal.fg)
-                                .strong(),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let action = egui::Button::new(
-                                RichText::new(tl(self.lang, "m.update.action"))
-                                    .color(pal.accent_fg),
-                            )
-                            .fill(pal.accent)
-                            .corner_radius(egui::CornerRadius::same(8));
-                            if ui.add(action).clicked() {
-                                engine.install_update();
-                            }
-                        });
-                    });
-                });
-            ui.add_space(10.0);
-        }
         // The link bar: a taller field (easier to hit on a phone) with a paste
         // button beside it that drops the clipboard in, as a share would.
         const BAR_HEIGHT: f32 = 46.0;
@@ -2991,7 +3091,17 @@ impl YoinkApp {
             card_divider(ui, &pal);
             // Update the app in place: check now, and install when one is found.
             let ustatus = engine.update_status();
-            let note = if let Some(ver) = &self.update_version {
+            let uprogress = engine.update_progress();
+            let note = if let Some(p) = uprogress {
+                // An install is running — mirror the toast's live state here.
+                if p < 0 {
+                    tl(self.lang, "m.update.failed").to_string()
+                } else if p >= 100 {
+                    tl(self.lang, "m.update.installing").to_string()
+                } else {
+                    format!("{} {p}%", tl(self.lang, "m.update.downloading"))
+                }
+            } else if let Some(ver) = &self.update_version {
                 format!("{} {ver}", tl(self.lang, "m.update.available"))
             } else {
                 match ustatus.as_str() {

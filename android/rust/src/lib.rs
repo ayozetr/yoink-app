@@ -24,6 +24,10 @@ static JVM: OnceLock<JavaVM> = OnceLock::new();
 static ENGINE_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 /// Progress lines pushed by `nativeProgress`, read by the UI each frame.
 static PROGRESS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Progress of an in-flight self-update install, pushed by `nativeUpdateProgress`
+/// and read by the update toast: `Some(0..=99)` while downloading, `Some(100)`
+/// once handed to the system installer, `Some(<0)` on failure, `None` when idle.
+static UPDATE_PROGRESS: Mutex<Option<i32>> = Mutex::new(None);
 /// System-bar heights in pixels (status bar, navigation bar), pushed once from
 /// Kotlin. A NativeActivity surface fills the whole window and, under Android's
 /// forced edge-to-edge, `content_rect` reports no insets, so Kotlin reads the
@@ -168,7 +172,15 @@ impl DownloadEngine for JniEngine {
         })
     }
     fn install_update(&self) {
+        // Show the toast's "downloading" state immediately, before the Kotlin IO
+        // thread reports its first percentage (so a tap never looks like a no-op).
+        if let Ok(mut g) = UPDATE_PROGRESS.lock() {
+            *g = Some(0);
+        }
         call_engine_string("", "installUpdate");
+    }
+    fn update_progress(&self) -> Option<i32> {
+        UPDATE_PROGRESS.lock().ok().and_then(|g| *g)
     }
     fn set_notifications(&self, on: bool) {
         call_engine_string(if on { "1" } else { "0" }, "setNotifications");
@@ -407,6 +419,25 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeProgress<'l>(
         format!("{pct:>3}%")
     };
     push_progress(format!("[{tag}] {text}"));
+}
+
+/// Called from Kotlin while a self-update downloads/installs:
+/// `Engine.nativeUpdateProgress(pct)`. `0..=99` is the download percent, `100`
+/// means it's been handed to the system installer, a negative value means it
+/// failed, and `i32::MIN` clears it back to idle (e.g. the user cancelled the
+/// system installer). Read by the update toast via `update_progress`.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeUpdateProgress(
+    _env: JNIEnv,
+    _class: JClass,
+    pct: jint,
+) {
+    if let Ok(mut g) = UPDATE_PROGRESS.lock() {
+        *g = if pct == i32::MIN { None } else { Some(pct) };
+    }
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
 }
 
 /// Called once from Kotlin with the status-bar and navigation-bar heights (px).
