@@ -3,7 +3,7 @@
 Yoink is a local, high-fidelity media downloader built on yt-dlp with a bundled
 ffmpeg. This document records what each release delivered and what is planned.
 
-The latest published release is **5.2.0**. Releases 1.x–4.4.0 are the original
+The latest published release is **5.3.0**. Releases 1.x–4.4.0 are the original
 React + Tauri / Python app; **5.0.0 onward** are the native-Rust rewrite (an egui
 desktop over a Rust `yoink-core` backend), and **5.2.0** adds a native **Android**
 app.
@@ -14,18 +14,34 @@ the summary.
 
 ## Unreleased
 
-Changes on `main` not yet in a tagged release:
+Changes on `main` not yet in a tagged release (staged for **5.4.0**):
 
-- **Real quality options** — the quality picker now lists the resolutions the
-  content actually offers (read from the source's formats) instead of a fixed
-  tier list, on both desktop and Android, so e.g. a TikTok clip no longer offers
-  4K.
-- Dependency bumps (Dependabot) and CI/packaging tidy-ups.
+- **Background update alerts (Android)** — Yoink checks for a new version in the
+  background, so the notice arrives even when the app is closed, not only on next
+  launch. A new onboarding step and a Settings toggle let Yoink skip battery
+  optimization so that background work survives aggressive power management.
+- **Clearer self-update (Android)** — tapping "Update" shows live download
+  progress, and the update card can be dismissed.
+- **Latest yt-dlp** — the bundled standalone yt-dlp is pinned to 2026.12.06
+  (desktop/AppImage/Windows and the Flatpak); Android already auto-updates it.
+- **Desktop polish** — the advanced-options labels line up vertically with their
+  controls.
+- The Flathub Flatpak builds green on CI and its manifest targets `v5.4.0`,
+  staged ahead of the first submission (see Planned).
 
 ## Released
 
 ### 5.x — the native rewrite
 
+- **5.3.0** (2026-12-05) — Quality options that match the content: the picker
+  lists the resolutions the source actually has (desktop and Android), so a
+  TikTok or Instagram clip no longer offers a 4K it doesn't have. A smoother
+  desktop (paste-to-analyze with no Enter, a compact update toast instead of a
+  full-width bar, reliable relaunch after a self-update) and a security +
+  robustness pass (closed an argument-injection and a couple of SSRF gaps in the
+  local backend, guarded image decoding so a bad thumbnail can't crash the
+  Android UI, Windows "open folder"/"reveal" fixes, Android crash logging). Plus
+  dependency updates.
 - **5.2.0** (2026-12-02) — **Yoink comes to Android.** A native Android app that
   reuses the egui UI (shared `yoink-ui` crate) over
   [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android) through
@@ -144,10 +160,13 @@ Not committed to a release; picked up as capacity allows.
 - **macOS build** — `yoink-core` and the ffmpeg build port cleanly; needs a Mac to
   build, sign and notarize. Would unblock re-adding Safari to the cookie sources.
 - **Flathub (Linux)** — a Flatpak of the desktop app for the Linux software
-  centres (GNOME Software / KDE Discover). Needs a manifest that builds from
-  source and bundles yt-dlp + ffmpeg, with the in-app updater disabled (Flatpak
-  manages updates through Flathub) and the right sandbox permissions (downloads
-  folder, tray).
+  centres (GNOME Software / KDE Discover). The manifest in `packaging/flatpak/`
+  builds green on CI (bundles yt-dlp + the `ffmpeg-full` runtime extension, the
+  in-app updater goes inert under Flatpak, sandboxed to the downloads folder and
+  tray) and targets `v5.4.0`. v1 ships on the freedesktop runtime **without** the
+  PO-token minter (it needs webkit2gtk → a GNOME runtime or webkit baseapp,
+  deferred). Remaining: the one-time submission PR to `flathub/flathub` (needs the
+  owner's GitHub account + ownership verification), after v5.4.0 ships.
 - **Wider Android reach** — catalog inclusion looks unlikely: IzzyOnDroid declined
   (the ~65 MB bundled yt-dlp/Python/ffmpeg runtime is over their per-app size
   limit, plus their LLM-assistance policy), and the official F-Droid repo is harder
