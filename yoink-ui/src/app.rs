@@ -2702,7 +2702,7 @@ impl YoinkApp {
                         0 => (t("Yoink", "Yoink"), 44.0),
                         1 => (t("Pega un enlace y listo", "Paste a link, done"), 31.0),
                         2 => (t("Activa las notificaciones", "Turn on notifications"), 31.0),
-                        3 => (t("Avisos en segundo plano", "Background alerts"), 31.0),
+                        3 => (t("Funcionamiento en segundo plano", "Working in the background"), 31.0),
                         4 => (t("Dónde guardar tus descargas", "Where to save your downloads"), 31.0),
                         _ => (t("¡Todo listo!", "All set!"), 31.0),
                     };
@@ -2723,7 +2723,7 @@ impl YoinkApp {
                             0 => t("Descarga vídeo y audio en máxima calidad.", "Download video and audio at top quality."),
                             1 => t("Comparte a Yoink desde cualquier app, o pega la URL. Tú eliges formato y calidad.", "Share to Yoink from any app, or paste the URL. You pick the format and quality."),
                             2 => t("Las descargas van en segundo plano. Te avisamos cuando una termina, si algo falla, y cuando hay una versión nueva de Yoink.", "Downloads run in the background. We let you know when one finishes, if something fails, and when there's a new version of Yoink."),
-                            3 => t("Yoink comprueba si hay una versión nueva en segundo plano. Para que el aviso te llegue aunque la app esté cerrada, permite que se salte el ahorro de batería.", "Yoink checks for a new version in the background. So the alert reaches you even when the app is closed, allow it to skip battery optimization."),
+                            3 => t("Para que Yoink funcione correctamente en segundo plano —terminar descargas o comprobar si hay versiones nuevas aunque la app esté cerrada— permite que se salte el ahorro de batería.", "For Yoink to work properly in the background —finishing downloads or checking for new versions even when the app is closed— allow it to skip battery optimization."),
                             _ => t("Pega un enlace o comparte algo a Yoink y empieza a descargar.", "Paste a link or share something to Yoink and start downloading."),
                         };
                         ui.label(RichText::new(sub).size(14.0).color(pal.fg_dim));
@@ -2771,7 +2771,7 @@ impl YoinkApp {
                                 ui.horizontal(|ui| {
                                     ui.add(crate::icons::img("check", 20.0, pal.ok));
                                     ui.add_space(8.0);
-                                    ui.label(RichText::new(t("Listo: Yoink puede avisarte en segundo plano.", "Done: Yoink can notify you in the background.")).size(14.0).color(pal.fg));
+                                    ui.label(RichText::new(t("Listo: Yoink puede trabajar en segundo plano.", "Done: Yoink can work in the background.")).size(14.0).color(pal.fg));
                                 });
                             } else {
                                 let b = egui::Button::new(

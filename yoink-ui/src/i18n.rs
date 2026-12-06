@@ -432,10 +432,10 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("set.battery", Es) => "Optimización de batería",
         ("set.battery", En) => "Battery optimization",
         ("m.set.battery_help", Es) => {
-            "Para avisarte de nuevas versiones en segundo plano, Yoink debe quedar excluido del ahorro de batería."
+            "Para que Yoink funcione bien en segundo plano (terminar descargas, avisarte de versiones nuevas) debe quedar excluido del ahorro de batería."
         }
         ("m.set.battery_help", En) => {
-            "To notify you of new versions in the background, Yoink must be excluded from battery optimization."
+            "For Yoink to work properly in the background (finishing downloads, notifying you of new versions) it must be excluded from battery optimization."
         }
         ("m.set.battery_allow", Es) => "Permitir",
         ("m.set.battery_allow", En) => "Allow",
