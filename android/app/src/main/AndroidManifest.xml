@@ -16,6 +16,10 @@
     <!-- Keep downloads alive in the background via a foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Ask the OS to exempt Yoink from battery optimization, so the periodic
+         background update check (WorkManager) can run reliably on aggressive OEMs.
+         The user still confirms in the system dialog. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".App"

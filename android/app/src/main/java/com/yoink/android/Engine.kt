@@ -96,6 +96,13 @@ object Engine {
     fun onboardStorage(@Suppress("UNUSED_PARAMETER") ignored: String) =
         MainActivity.requestStorageAccess()
 
+    // Called from Rust (Settings / onboarding button): open the system dialog to
+    // exempt Yoink from battery optimization, so the background update check can
+    // run reliably. The user still confirms; onResume re-pushes the new state.
+    @JvmStatic
+    fun requestBatteryExemption(@Suppress("UNUSED_PARAMETER") ignored: String) =
+        MainActivity.requestBatteryExemption()
+
     @JvmStatic
     fun onboardDone(@Suppress("UNUSED_PARAMETER") ignored: String) {
         try {
@@ -190,6 +197,21 @@ object Engine {
     // Tells the Rust UI whether the system is in dark mode (the "System" theme).
     @JvmStatic
     external fun nativeSystemDark(dark: Boolean)
+
+    // Whether the app is exempt from the OS battery optimizer (for Settings /
+    // onboarding). Pushed at startup and on resume.
+    @JvmStatic
+    external fun nativeBatteryState(exempt: Boolean)
+
+    // Read the current battery-optimization exemption and hand it to the Rust UI.
+    fun pushBatteryState(ctx: Context) {
+        try {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            nativeBatteryState(pm.isIgnoringBatteryOptimizations(ctx.packageName))
+        } catch (t: Throwable) {
+            Log.w("yoink", "pushBatteryState failed", t)
+        }
+    }
 
     // Hands the Rust UI the live download queue (U+001E between records, U+001F
     // between title/detail/percent), for the Cola tab.

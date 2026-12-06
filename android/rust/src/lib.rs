@@ -99,6 +99,9 @@ static ABOUT: Mutex<(String, String, String)> =
     Mutex::new((String::new(), String::new(), String::new()));
 /// The system's dark mode pushed from Kotlin: 0 unknown, 1 light, 2 dark.
 static SYSTEM_DARK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Whether the app is exempt from the OS battery optimizer, pushed from Kotlin:
+/// 0 unknown, 1 restricted, 2 exempt. Read by `battery_unrestricted`.
+static BATTERY_OK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 fn push_progress(line: String) {
     if let Ok(mut v) = PROGRESS.lock() {
@@ -243,6 +246,16 @@ impl DownloadEngine for JniEngine {
     }
     fn onboard_storage(&self) {
         call_engine_string("", "onboardStorage");
+    }
+    fn battery_unrestricted(&self) -> Option<bool> {
+        match BATTERY_OK.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        }
+    }
+    fn request_battery_exemption(&self) {
+        call_engine_string("", "requestBatteryExemption");
     }
     fn onboard_done(&self) {
         call_engine_string("", "onboardDone");
@@ -723,6 +736,23 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSystemDark(
 ) {
     SYSTEM_DARK.store(
         if dark != 0 { 2 } else { 1 },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin (startup + on resume) with whether the app is currently
+/// exempt from the OS battery optimizer, so Settings / onboarding can reflect it.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeBatteryState(
+    _env: JNIEnv,
+    _class: JClass,
+    exempt: jboolean,
+) {
+    BATTERY_OK.store(
+        if exempt != 0 { 2 } else { 1 },
         std::sync::atomic::Ordering::Relaxed,
     );
     if let Some(ctx) = CTX.get() {

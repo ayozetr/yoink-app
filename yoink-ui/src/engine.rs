@@ -269,6 +269,18 @@ pub trait DownloadEngine {
     fn onboard_storage(&self) {}
     fn onboard_done(&self) {}
 
+    /// Whether the app is exempt from the OS battery optimizer (Android):
+    /// `Some(true)` exempt, `Some(false)` still restricted, `None` unknown / not
+    /// applicable. The background update check only runs reliably when exempt, so
+    /// Settings and the onboarding surface this. Default: none.
+    fn battery_unrestricted(&self) -> Option<bool> {
+        None
+    }
+    /// Ask the OS to exempt the app from battery optimization (Android: the
+    /// system "allow background activity / ignore battery optimizations" dialog).
+    /// Default: no-op.
+    fn request_battery_exemption(&self) {}
+
     /// Tell the platform whether the UI currently has a full-screen overlay open
     /// (terms/licenses, the folder browser, the tag panel, onboarding past its
     /// first step). On Android this lets the hardware Back button close the

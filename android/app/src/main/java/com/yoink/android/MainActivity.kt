@@ -95,6 +95,9 @@ class MainActivity : NativeActivity() {
         // so its notification is suppressed while we're in the foreground.
         App.inForeground = true
         pushDarkMode(resources.configuration)
+        // Re-read the battery-optimization state (the user may have just granted
+        // it in the system dialog) so Settings / onboarding reflect it.
+        Engine.pushBatteryState(this)
         peekClipboard()
     }
 
@@ -222,6 +225,29 @@ class MainActivity : NativeActivity() {
                             Uri.parse("package:${activity.packageName}"),
                         ),
                     )
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        // Ask the OS to exempt Yoink from battery optimization (so the background
+        // update check can run). Tries the direct request dialog first, then falls
+        // back to the battery-optimization list. onResume re-pushes the new state.
+        fun requestBatteryExemption() {
+            val activity = current?.get() ?: return
+            val pm = activity.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            if (pm.isIgnoringBatteryOptimizations(activity.packageName)) return
+            try {
+                activity.startActivity(
+                    @Suppress("BatteryLife")
+                    Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:${activity.packageName}"),
+                    ),
+                )
+            } catch (_: Exception) {
+                try {
+                    activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 } catch (_: Exception) {
                 }
             }

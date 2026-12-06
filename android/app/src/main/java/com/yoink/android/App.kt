@@ -5,7 +5,13 @@ package com.yoink.android
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 
@@ -56,6 +62,11 @@ class App : Application() {
         // Arm (or re-arm) the New Year greetings (Gregorian always; Lunar if the
         // app is in Chinese) for their next dates.
         NewYearReceiver.scheduleAll(this)
+        // Let Settings / onboarding show whether we're exempt from battery
+        // optimization (the background update check needs it on aggressive OEMs).
+        Engine.pushBatteryState(this)
+        // Schedule the periodic background check for a new release.
+        scheduleUpdateCheck(this)
         Thread {
             try {
                 // Sweep any per-download temp dirs a previous crash/kill orphaned.
@@ -105,6 +116,28 @@ class App : Application() {
 
     companion object {
         lateinit var appContext: Application
+
+        // Schedule (idempotently) a periodic background check for a new release,
+        // so the user can be notified without opening the app. ~8 h cadence, only
+        // while connected; KEEP so a relaunch doesn't reset its timer. The worker
+        // self-skips when notifications are off.
+        fun scheduleUpdateCheck(ctx: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val req = PeriodicWorkRequestBuilder<UpdateCheckWorker>(8, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .build()
+            try {
+                WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
+                    "yoink-update-check",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    req,
+                )
+            } catch (t: Throwable) {
+                Log.w("yoink", "scheduleUpdateCheck failed", t)
+            }
+        }
 
         // Whether the app's activity is currently in the foreground. Used to
         // suppress a finished/failed-download notification the user can already

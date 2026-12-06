@@ -2552,7 +2552,7 @@ impl YoinkApp {
 
     // ---- Onboarding (Android, first launch) -------------------------------
 
-    /// The welcome + permissions flow (Editorial style), five steps, shown once.
+    /// The welcome + permissions flow (Editorial style), six steps, shown once.
     /// Full-screen: no tabs, no nav. The permission steps trigger the platform
     /// prompts; the notifications step can't be left without choosing.
     fn onboarding_view(
@@ -2591,7 +2591,8 @@ impl YoinkApp {
             0 => t("Empezar", "Get started"),
             1 => t("Continuar", "Continue"),
             2 => t("Activar notificaciones", "Turn on notifications"),
-            3 => t("Dar acceso y continuar", "Grant access & continue"),
+            3 => t("Continuar", "Continue"),
+            4 => t("Dar acceso y continuar", "Grant access & continue"),
             _ => t("Empezar a usar Yoink", "Start using Yoink"),
         };
         egui::Panel::bottom("ob_foot")
@@ -2602,7 +2603,7 @@ impl YoinkApp {
                     ui.vertical(|ui| {
                         ui.set_width((ui.available_width() - side_gutter).min(CONTENT_MAX_WIDTH));
                         ui.horizontal(|ui| {
-                            for i in 0..5usize {
+                            for i in 0..6usize {
                                 let on = i == step;
                                 let (r, _) = ui.allocate_exact_size(
                                     egui::vec2(if on { 20.0 } else { 7.0 }, 7.0),
@@ -2671,7 +2672,7 @@ impl YoinkApp {
                 ui.add_space(side_gutter);
                 ui.vertical(|ui| {
                     ui.set_max_width((ui.available_width() - side_gutter).min(CONTENT_MAX_WIDTH));
-                    ui.label(RichText::new(format!("0{} / 05", step + 1)).size(13.0).strong().color(pal.accent));
+                    ui.label(RichText::new(format!("0{} / 06", step + 1)).size(13.0).strong().color(pal.accent));
                     ui.add_space(14.0);
                     // Icon tile.
                     let (ir, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), Sense::hover());
@@ -2686,7 +2687,8 @@ impl YoinkApp {
                             let icon = match step {
                                 0 | 1 => "music",
                                 2 => "bell",
-                                3 => "folder",
+                                3 => "download",
+                                4 => "folder",
                                 _ => "check",
                             };
                             ui.painter().rect_filled(ir, egui::CornerRadius::same(16), pal.accent);
@@ -2700,12 +2702,13 @@ impl YoinkApp {
                         0 => (t("Yoink", "Yoink"), 44.0),
                         1 => (t("Pega un enlace y listo", "Paste a link, done"), 31.0),
                         2 => (t("Activa las notificaciones", "Turn on notifications"), 31.0),
-                        3 => (t("Dónde guardar tus descargas", "Where to save your downloads"), 31.0),
+                        3 => (t("Avisos en segundo plano", "Background alerts"), 31.0),
+                        4 => (t("Dónde guardar tus descargas", "Where to save your downloads"), 31.0),
                         _ => (t("¡Todo listo!", "All set!"), 31.0),
                     };
                     ui.label(RichText::new(title).family(display.clone()).size(size).color(pal.fg));
                     ui.add_space(12.0);
-                    if step == 3 {
+                    if step == 4 {
                         // "Android 11" highlighted in the accent.
                         let run = |job: &mut egui::text::LayoutJob, s: &str, c: Color32| {
                             job.append(s, 0.0, egui::TextFormat { color: c, font_id: egui::FontId::proportional(14.0), line_height: Some(20.0), ..Default::default() });
@@ -2720,6 +2723,7 @@ impl YoinkApp {
                             0 => t("Descarga vídeo y audio en máxima calidad.", "Download video and audio at top quality."),
                             1 => t("Comparte a Yoink desde cualquier app, o pega la URL. Tú eliges formato y calidad.", "Share to Yoink from any app, or paste the URL. You pick the format and quality."),
                             2 => t("Las descargas van en segundo plano. Te avisamos cuando una termina, si algo falla, y cuando hay una versión nueva de Yoink.", "Downloads run in the background. We let you know when one finishes, if something fails, and when there's a new version of Yoink."),
+                            3 => t("Yoink comprueba si hay una versión nueva en segundo plano. Para que el aviso te llegue aunque la app esté cerrada, permite que se salte el ahorro de batería.", "Yoink checks for a new version in the background. So the alert reaches you even when the app is closed, allow it to skip battery optimization."),
                             _ => t("Pega un enlace o comparte algo a Yoink y empieza a descargar.", "Paste a link or share something to Yoink and start downloading."),
                         };
                         ui.label(RichText::new(sub).size(14.0).color(pal.fg_dim));
@@ -2761,6 +2765,29 @@ impl YoinkApp {
                             ui.label(RichText::new(t("Las puedes quitar en Ajustes cuando quieras.", "You can turn them off in Settings anytime.")).size(11.5).color(pal.fg_dim));
                         }
                         3 => {
+                            ui.add_space(22.0);
+                            if engine.battery_unrestricted() == Some(true) {
+                                // Already exempt — confirm it and move on.
+                                ui.horizontal(|ui| {
+                                    ui.add(crate::icons::img("check", 20.0, pal.ok));
+                                    ui.add_space(8.0);
+                                    ui.label(RichText::new(t("Listo: Yoink puede avisarte en segundo plano.", "Done: Yoink can notify you in the background.")).size(14.0).color(pal.fg));
+                                });
+                            } else {
+                                let b = egui::Button::new(
+                                    RichText::new(t("Permitir que se salte el ahorro de batería", "Allow it to skip battery optimization"))
+                                        .size(15.0).strong().color(pal.accent_fg),
+                                )
+                                .fill(pal.accent)
+                                .corner_radius(egui::CornerRadius::same(13));
+                                if ui.add_sized([ui.available_width(), 48.0], b).clicked() {
+                                    engine.request_battery_exemption();
+                                }
+                                ui.add_space(10.0);
+                                ui.label(RichText::new(t("Se abrirá un diálogo del sistema; elige «Permitir». Puedes hacerlo luego en Ajustes.", "A system dialog opens; choose \"Allow\". You can also do it later in Settings.")).size(11.5).color(pal.fg_dim));
+                            }
+                        }
+                        4 => {
                             ui.add_space(18.0);
                             let dir = engine.download_dir().unwrap_or_else(|| "Download/Yoink".to_string());
                             egui::Frame::new()
@@ -2814,10 +2841,10 @@ impl YoinkApp {
                 engine.onboard_notifications();
                 self.onboard_notif_chosen = true;
             }
-            3 => engine.onboard_storage(),
+            4 => engine.onboard_storage(),
             _ => {}
         }
-        if step >= 4 {
+        if step >= 5 {
             engine.onboard_done();
             self.onboarding = None;
         } else {
@@ -2930,6 +2957,39 @@ impl YoinkApp {
                 tl(self.lang, "m.set.updates_help"),
                 &mut self.check_updates,
             );
+            // Battery optimization: the periodic background update check only runs
+            // reliably when the app is exempt. Show the state + a button to grant
+            // it. Android-only (desktop has no such thing).
+            if cfg!(target_os = "android") {
+                if let Some(exempt) = engine.battery_unrestricted() {
+                    card_divider(ui, &pal);
+                    detail_row(
+                        ui,
+                        &pal,
+                        tl(self.lang, "set.battery"),
+                        tl(self.lang, "m.set.battery_help"),
+                        |ui| {
+                            if exempt {
+                                ui.add(crate::icons::img("check", 18.0, pal.ok));
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(tl(self.lang, "m.set.battery_ok"))
+                                        .color(pal.fg_dim),
+                                );
+                            } else {
+                                let b = egui::Button::new(
+                                    RichText::new(tl(self.lang, "m.set.battery_allow"))
+                                        .color(pal.accent_fg),
+                                )
+                                .fill(pal.accent);
+                                if ui.add(b).clicked() {
+                                    engine.request_battery_exemption();
+                                }
+                            }
+                        },
+                    );
+                }
+            }
         });
 
         // Downloads.

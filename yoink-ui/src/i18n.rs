@@ -429,6 +429,18 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         ("m.update.failed", En) => "Update failed",
         ("m.update.retry", Es) => "Reintentar",
         ("m.update.retry", En) => "Retry",
+        ("set.battery", Es) => "Optimización de batería",
+        ("set.battery", En) => "Battery optimization",
+        ("m.set.battery_help", Es) => {
+            "Para avisarte de nuevas versiones en segundo plano, Yoink debe quedar excluido del ahorro de batería."
+        }
+        ("m.set.battery_help", En) => {
+            "To notify you of new versions in the background, Yoink must be excluded from battery optimization."
+        }
+        ("m.set.battery_allow", Es) => "Permitir",
+        ("m.set.battery_allow", En) => "Allow",
+        ("m.set.battery_ok", Es) => "Activado",
+        ("m.set.battery_ok", En) => "On",
         ("m.update.check", Es) => "Actualizar la app",
         ("m.update.check", En) => "Update the app",
         ("m.update.check", Fr) => "Mettre à jour l'app",
