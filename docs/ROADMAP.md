@@ -33,34 +33,25 @@ Changes on `main` not yet in a tagged release (staged for **5.4.0**):
 
 ### 5.x — the native rewrite
 
-- **5.3.0** (2026-12-05) — Quality options that match the content: the picker
-  lists the resolutions the source actually has (desktop and Android), so a
-  TikTok or Instagram clip no longer offers a 4K it doesn't have. A smoother
-  desktop (paste-to-analyze with no Enter, a compact update toast instead of a
-  full-width bar, reliable relaunch after a self-update) and a security +
-  robustness pass (closed an argument-injection and a couple of SSRF gaps in the
-  local backend, guarded image decoding so a bad thumbnail can't crash the
-  Android UI, Windows "open folder"/"reveal" fixes, Android crash logging). Plus
-  dependency updates.
-- **5.2.0** (2026-12-02) — **Yoink comes to Android.** A native Android app that
-  reuses the egui UI (shared `yoink-ui` crate) over
-  [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android) through
-  JNI, with the full downloader (video/audio formats, music import + auto-tag,
-  playlists, queue, SponsorBlock, trimming, 14 languages, onboarding) and a
-  **sideloaded, self-updating signed APK** distributed via GitHub releases and
-  Obtainium. The Linux AppImage also stopped bundling `libwayland`
-  (so it starts on rolling distros under Wayland) and is now smoke-tested on five
-  distributions in CI.
+- **5.3.0** (2026-12-05) — Quality picker lists the content's real resolutions
+  (desktop + Android); desktop smoothing (paste-to-analyze, compact update toast,
+  reliable relaunch after self-update); a security + robustness pass (argument-
+  injection and SSRF fixes in the backend, guarded Android image decoding, Windows
+  "open folder" fixes, crash logging).
+- **5.2.0** (2026-12-02) — **Yoink comes to Android.** A native Android app
+  reusing the egui UI over
+  [`youtubedl-android`](https://github.com/JunkFood02/youtubedl-android) via JNI —
+  the full downloader as a sideloaded, self-updating signed APK (GitHub releases +
+  Obtainium). The AppImage also dropped its bundled `libwayland` (starts on rolling
+  distros under Wayland) and is CI-smoke-tested on five distros.
 - **5.1.1** (2026-11-29) — The AppImage bundles `libxkbcommon-x11`, so it starts on
   minimal Linux systems that didn't already have it.
 - **5.1.0** (2026-11-28) — Reliability: downloads resume where they left off, the
   app recovers on its own if the backend dies, and the pipeline is hardened.
-- **5.0.0** (2026-11-27) — **The native rewrite.** The React + Tauri shell and the
-  Python/FastAPI backend are replaced by a native Rust core (`yoink-core`, axum)
-  and an egui interface — no WebKit, no Python runtime, a custom minimal ffmpeg
-  (~33 MB vs ~336 MB). Full parity with 4.4.0 in a smaller, faster, self-contained
-  app, signed with the same minisign key so the legacy app updates straight into
-  it.
+- **5.0.0** (2026-11-27) — **The native rewrite.** React + Tauri / Python replaced
+  by a native Rust core (`yoink-core`, axum) + an egui interface — no WebKit, no
+  Python, a minimal ~33 MB ffmpeg. Full 4.4.0 parity, signed with the same key so
+  the legacy app updates straight into it.
 
 ### 4.x
 
