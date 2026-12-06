@@ -52,7 +52,7 @@ after this ID.
    merge the two JSON arrays, de-duplicating by `dest`+`url`.)
 
 2. **Pin yt-dlp — done.** The `yt-dlp` module is pinned to `yt-dlp_linux`
-   2026.10.26 (matching `scripts/ytdlp-version.txt`) with its sha256. Re-pin both
+   2026.12.06 (matching `scripts/ytdlp-version.txt`) with its sha256. Re-pin both
    together whenever the release bumps yt-dlp.
 
 3. **Self-updater — already handled.** `api::running_in_flatpak()` (a `FLATPAK_ID`
