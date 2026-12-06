@@ -107,7 +107,7 @@ modules:
       # source instead, since packaging/ only exists on main; see the workflow.)
       - type: git
         url: https://github.com/ayozetr/yoink-app.git
-        tag: v5.2.0
+        tag: v5.4.0
       # Generated with flatpak-cargo-generator from desktop/Cargo.lock +
       # backend-rs/Cargo.lock (merged), so `cargo --offline` works in the sandbox.
       # .github/workflows/flatpak.yml does this automatically; for a manual build

@@ -70,6 +70,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="5.4.0" date="2026-12-06">
+      <description>
+        <p>Updated the bundled yt-dlp for the latest site fixes. Minor layout polish in the advanced download options.</p>
+      </description>
+    </release>
     <release version="5.2.0" date="2026-12-02">
       <description>
         <p>Quality picker lists the content's real available resolutions. Linux AppImage portability fixes.</p>
