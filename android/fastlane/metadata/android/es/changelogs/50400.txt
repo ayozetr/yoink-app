@@ -1,0 +1,1 @@
+Avisos de nueva versión en segundo plano, aunque la app esté cerrada, con un paso de bienvenida y un ajuste para excluir Yoink del ahorro de batería y que funcione bien en segundo plano. Al actualizar, ahora se ve el progreso de la descarga y el aviso se puede cerrar con una X. yt-dlp al día.

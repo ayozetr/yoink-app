@@ -1,0 +1,1 @@
+Las opciones de calidad ahora coinciden con el vídeo real: el selector lista las resoluciones que el contenido tiene de verdad (sin 4K falsos en clips de TikTok o Instagram). Más robustez: miniaturas protegidas para que una imagen mala no cierre la app, y registro de fallos. Actualización de dependencias.

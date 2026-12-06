@@ -1,0 +1,1 @@
+Quality options now match the actual video: the picker lists the resolutions the content really has (no fake 4K on TikTok or Instagram clips). Sturdier: guarded thumbnail decoding so a bad image can't crash the app, plus crash logging. Dependency updates.

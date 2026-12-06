@@ -1,0 +1,1 @@
+New-version alerts in the background, even when the app is closed, with an onboarding step and a Settings toggle to exclude Yoink from battery optimization so background work keeps running. Updating now shows download progress and the notice can be dismissed with an X. yt-dlp kept up to date.
