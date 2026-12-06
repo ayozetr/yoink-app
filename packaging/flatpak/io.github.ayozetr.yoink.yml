@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Ayoze Torres
 #
-# DRAFT Flathub manifest for Yoink — NOT yet built or validated (this machine has
-# no flatpak-builder). See README.md in this directory for the steps left to
-# finish it and the open decisions. Lines marked TODO need work before a build.
+# Flathub manifest for the Yoink desktop app. Builds green in CI
+# (.github/workflows/flatpak.yml generates cargo-sources.json, builds in the
+# Flatpak sandbox and passes flatpak-builder-lint). See README.md for the one-time
+# Flathub submission steps.
 app-id: io.github.ayozetr.yoink
 runtime: org.freedesktop.Platform
 runtime-version: '24.08'
