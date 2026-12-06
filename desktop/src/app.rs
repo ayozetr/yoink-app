@@ -5794,8 +5794,12 @@ fn opt_label(lang: Lang, v: &str) -> String {
 /// the right (the web's "FORMAT / TRIM / …" rows).
 fn adv_row(ui: &mut egui::Ui, p: theme::Palette, label: &str, content: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
+        // Fix the row height first so the label centers on the full (combo/input)
+        // height instead of being laid out high before the controls grow the row
+        // (matches the Cola FORMAT row).
+        ui.set_min_height(34.0);
         ui.allocate_ui_with_layout(
-            egui::vec2(88.0, 24.0),
+            egui::vec2(88.0, 34.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.label(RichText::new(label.to_uppercase()).small().color(p.fg_dim));
