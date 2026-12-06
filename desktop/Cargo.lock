@@ -6123,7 +6123,7 @@ dependencies = [
 
 [[package]]
 name = "yoink-desktop"
-version = "5.3.0"
+version = "5.4.0"
 dependencies = [
  "arboard",
  "base64 0.23.1",
