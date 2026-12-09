@@ -72,7 +72,7 @@ pub enum Cmd {
         id: u64,
         url: String,
     },
-    Download(Box<DownloadReq>, AutotagOpts),
+    Download(Box<DownloadReq>),
     /// Abort the download currently in flight (closing the WS makes the backend
     /// stop yt-dlp) — used by the queue's Skip / Stop controls.
     CancelDownload,
@@ -110,16 +110,6 @@ pub enum Cmd {
     },
 }
 
-/// What the client should do after a plain audio download finishes. The catalogue
-/// source itself is read server-side by the autotag routes (`AppSettings`); the
-/// client only needs to know whether to also fetch + embed lyrics.
-#[derive(Clone, Copy, Default)]
-pub struct AutotagOpts {
-    pub fetch_lyrics: bool,
-    /// A manual (Home) download shows the interactive tag panel instead of
-    /// silently auto-tagging; a queue download tags silently.
-    pub interactive: bool,
-}
 
 /// One catalogue match for the tag panel (from identify/search).
 #[derive(Clone, Default, Deserialize)]
@@ -600,12 +590,10 @@ impl Backend {
                         Cmd::ResolveTitle { id, url } => {
                             tokio::spawn(async move { resolve_title(id, url, evt_tx, ctx).await });
                         }
-                        Cmd::Download(req, autotag) => {
+                        Cmd::Download(req) => {
                             current_dl = Some(
-                                tokio::spawn(
-                                    async move { download(*req, autotag, evt_tx, ctx).await },
-                                )
-                                .abort_handle(),
+                                tokio::spawn(async move { download(*req, evt_tx, ctx).await })
+                                    .abort_handle(),
                             );
                         }
                         Cmd::CancelDownload => {
@@ -1221,81 +1209,14 @@ async fn analyze(url: String, tx: std::sync::mpsc::Sender<Evt>, ctx: egui::Conte
     }
 }
 
-async fn download(
-    req: DownloadReq,
-    autotag: AutotagOpts,
-    tx: std::sync::mpsc::Sender<Evt>,
-    ctx: egui::Context,
-) {
+async fn download(req: DownloadReq, tx: std::sync::mpsc::Sender<Evt>, ctx: egui::Context) {
     if let Some(path) = run_ws_download(&req, &tx, &ctx).await {
-        // Auto-tag an audio download from the catalogue (title/artist/album/cover,
-        // + .nfo / music-folder relocation server-side), mirroring the CLI. A file
-        // with no catalogue match is left untouched. Best-effort: a tagging hiccup
-        // never fails the download.
-        // Queue audio is tagged silently here; a manual (interactive) audio
-        // download is tagged through the tag panel the UI opens on Done.
-        if req.kind == "audio" && !autotag.interactive {
-            autotag_file(&path, autotag.fetch_lyrics).await;
-        }
+        // No automatic tagging here. A manual (Inicio) audio download is tagged
+        // only through the tag panel the UI opens on Done, where the user picks a
+        // catalogue match (or none); a queue download is left untagged (it can be
+        // re-tagged later from Historial). Music-service imports apply their exact
+        // source tags separately, in `import_track`.
         emit(&tx, &ctx, Evt::Done(path));
-    }
-}
-
-/// Run the auto-tag cascade for a freshly downloaded audio file: identify the
-/// best catalogue match, apply its tags, and (when enabled) fetch + embed lyrics.
-/// The autotag source is read server-side; this only orchestrates the calls.
-async fn autotag_file(path: &str, fetch_lyrics: bool) {
-    let client = reqwest::Client::new();
-    // 1. Identify: the server guesses artist/title from the filename and searches
-    //    the configured catalogue, returning ranked candidates.
-    let results: Option<Value> = match client
-        .post(format!("{}/api/autotag/identify", http_base()))
-        .json(&serde_json::json!({ "path": path }))
-        .send()
-        .await
-    {
-        Ok(r) => r.json().await.ok(),
-        Err(_) => return,
-    };
-    let best = results
-        .as_ref()
-        .and_then(|v| v.get("results"))
-        .and_then(Value::as_array)
-        .and_then(|a| a.first());
-    let Some(best) = best else { return }; // no match → leave the file untagged
-
-    // 2. Apply the top candidate's tags (+ cover, .nfo, relocation server-side).
-    let _ = client
-        .post(format!("{}/api/autotag/apply", http_base()))
-        .json(&serde_json::json!({
-            "path": path,
-            "title": best.get("title"),
-            "artist": best.get("artist"),
-            "album": best.get("album"),
-            "year": best.get("year"),
-            "genre": best.get("genre"),
-            "track_number": best.get("track_number"),
-            "cover_url": best.get("cover_url"),
-        }))
-        .send()
-        .await;
-
-    // 3. Lyrics (opt-in): fetch from LRCLIB and embed into the file.
-    if fetch_lyrics {
-        let title = best.get("title").and_then(Value::as_str).unwrap_or("");
-        let artist = best.get("artist").and_then(Value::as_str).unwrap_or("");
-        if !title.is_empty() {
-            let _ = client
-                .post(format!("{}/api/autotag/lyrics", http_base()))
-                .json(&serde_json::json!({
-                    "title": title,
-                    "artist": artist,
-                    "album": best.get("album"),
-                    "path": path,
-                }))
-                .send()
-                .await;
-        }
     }
 }
 

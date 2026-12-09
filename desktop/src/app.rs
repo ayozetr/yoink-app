@@ -42,7 +42,10 @@ enum Status {
 /// time, so the UI gates on this).
 #[derive(Clone, Copy, PartialEq)]
 enum ActiveDl {
-    Inicio,
+    /// A manual download from the Inicio tab. `audio` records what was requested
+    /// at the time, so the interactive tag panel opens only for an audio file
+    /// (reading the live `kind` would misfire if the toggle changed mid-download).
+    Inicio { audio: bool },
     Queue(u64),
 }
 
@@ -89,13 +92,38 @@ struct UiPrefs {
     lang: Option<String>,
 }
 
+/// Base directory for the desktop UI's own small config files. Mirrors the
+/// backend's path logic so it also works on Windows, where a GUI process has no
+/// `HOME` (the backend uses `USERPROFILE`; see `backend-rs` `data_dir`). Without
+/// this the Windows build silently lost every UI pref — theme, language, presets
+/// and the "what's new" marker never persisted.
+fn config_base() -> Option<std::path::PathBuf> {
+    let var = |k: &str| std::env::var(k).ok().filter(|s| !s.is_empty());
+    if let Some(x) = var("XDG_CONFIG_HOME") {
+        return Some(std::path::PathBuf::from(x));
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(a) = var("APPDATA") {
+        return Some(std::path::PathBuf::from(a));
+    }
+    if let Some(h) = var("HOME") {
+        return Some(std::path::PathBuf::from(h).join(".config"));
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(u) = var("USERPROFILE") {
+        return Some(std::path::PathBuf::from(u).join(".config"));
+    }
+    None
+}
+
+/// The `<config>/yoink` directory the UI stores its JSON under.
+fn config_dir() -> Option<std::path::PathBuf> {
+    config_base().map(|b| b.join("yoink"))
+}
+
 /// Where UI prefs live (`<config>/yoink/ui.json`).
 fn prefs_path() -> Option<std::path::PathBuf> {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("HOME").ok().map(|h| format!("{h}/.config")))?;
-    Some(std::path::PathBuf::from(base).join("yoink").join("ui.json"))
+    config_dir().map(|d| d.join("ui.json"))
 }
 
 fn load_prefs() -> UiPrefs {
@@ -139,15 +167,7 @@ struct Preset {
 
 /// Where presets live (`<config>/yoink/presets.json`).
 fn presets_path() -> Option<std::path::PathBuf> {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("HOME").ok().map(|h| format!("{h}/.config")))?;
-    Some(
-        std::path::PathBuf::from(base)
-            .join("yoink")
-            .join("presets.json"),
-    )
+    config_dir().map(|d| d.join("presets.json"))
 }
 
 /// Load saved presets (empty on any problem).
@@ -317,16 +337,22 @@ pub struct App {
     discord: crate::discord::Discord, // optional Discord Rich Presence
     discord_state: crate::discord::Presence, // last presence sent (dedup)
     window_hidden: bool,              // true while minimized to the tray
+    tray_active: bool,                // a tray icon was actually created (safe to hide-to-tray)
     shot: Option<(String, std::time::Instant)>, // (output path, started) for YOINK_SHOT
     focus_url: bool,                  // a pending Ctrl+L: focus the URL field next frame
 }
 
 /// The OS light/dark preference, or `None` if it can't be determined. Tries
-/// egui's own `system_theme` first (set by the windowing layer on macOS/Windows),
-/// then the XDG desktop portal (`dark-light`), which is what works on Wayland/KDE.
+/// egui's own `system_theme` first (set by the windowing layer on macOS), then
+/// the platform preference via `dark-light` — the XDG desktop portal on
+/// Wayland/KDE and the registry on Windows. winit's `system_theme` is skipped on
+/// Windows: it's unreliable for our borderless window there (as on Wayland), so
+/// we read the registry directly instead.
 fn detect_os_dark(ctx: &egui::Context) -> Option<bool> {
-    if let Some(t) = ctx.system_theme() {
-        return Some(t == egui::Theme::Dark);
+    if !cfg!(target_os = "windows") {
+        if let Some(t) = ctx.system_theme() {
+            return Some(t == egui::Theme::Dark);
+        }
     }
     // dark-light 3.0: detect() returns Result<Mode, _> and Mode::Default became
     // Mode::Unspecified — treat both "unspecified" and any error as "unknown".
@@ -383,7 +409,7 @@ impl App {
             os_dark_rx,
             os_probe_inflight: false,
             win_round_applied: None,
-            lang: lang_mode.unwrap_or_else(crate::i18n::detect),
+            lang: lang_mode.unwrap_or_else(crate::i18n::detect_lang),
             lang_mode,
             template_custom: false,
             tab: Tab::Inicio,
@@ -467,6 +493,7 @@ impl App {
             discord: crate::discord::Discord::spawn(true),
             discord_state: crate::discord::Presence::Idle,
             window_hidden: false,
+            tray_active: false,
             shot: std::env::var("YOINK_SHOT")
                 .ok()
                 .filter(|s| !s.is_empty())
@@ -814,12 +841,14 @@ impl App {
                                 it.status = QStatus::Done;
                             }
                         }
-                        _ => {
+                        other => {
                             self.progress = 1.0;
                             self.status = Status::Done(path.clone());
                             // A manual audio download opens the interactive tag
-                            // panel (the queue tags silently instead).
-                            if self.kind == "audio" {
+                            // panel (the queue tags silently instead). Gate on what
+                            // was actually downloaded, not the live `kind` toggle,
+                            // so a video download never pops the tag panel.
+                            if matches!(other, Some(ActiveDl::Inicio { audio: true })) {
                                 let filename = std::path::Path::new(&path)
                                     .file_name()
                                     .and_then(|n| n.to_str())
@@ -890,10 +919,6 @@ impl App {
                             .then(|| it.bitrate.clone()),
                         ..Default::default()
                     }),
-                    crate::api::AutotagOpts {
-                        fetch_lyrics: self.settings.as_ref().is_some_and(|s| s.fetch_lyrics),
-                        interactive: false, // queue tags silently
-                    },
                 ));
             }
             QSource::Music(track) => {
@@ -912,6 +937,19 @@ impl App {
             }
         }
         self.queue_started = false;
+    }
+
+    /// Cancel the manual (Inicio) download in flight: abort it and return the
+    /// tab to idle so the user can start another. The backend kills yt-dlp when
+    /// the WS download task is aborted; no further events arrive for it.
+    fn inicio_cancel(&mut self) {
+        self.backend.send(Cmd::CancelDownload);
+        self.active = None;
+        self.status = Status::Idle;
+        self.progress = 0.0;
+        self.speed = None;
+        self.eta = None;
+        self.dl_phase.clear();
     }
 
     /// Skip the current download: abort it, drop its item, and let the queue move on.
@@ -1005,12 +1043,12 @@ impl App {
         if self.active.is_some() {
             return; // one download at a time
         }
-        self.active = Some(ActiveDl::Inicio);
+        let video = self.kind == "video";
+        self.active = Some(ActiveDl::Inicio { audio: !video });
         self.progress = 0.0;
         self.speed = None;
         self.eta = None;
         self.status = Status::Downloading;
-        let video = self.kind == "video";
         let is_vr = video && matches!(&self.preview, Preview::Video(v) if v.is_vr);
         self.backend.send(Cmd::Download(
             Box::new(DownloadReq {
@@ -1036,10 +1074,6 @@ impl App {
                     _ => None,
                 },
             }),
-            crate::api::AutotagOpts {
-                fetch_lyrics: self.settings.as_ref().is_some_and(|s| s.fetch_lyrics),
-                interactive: true, // manual download → open the tag panel
-            },
         ));
     }
 }
@@ -1369,6 +1403,7 @@ impl eframe::App for App {
         // Tray menu clicks.
         while let Ok(msg) = self.tray_rx.try_recv() {
             match msg {
+                crate::tray::TrayMsg::Ready => self.tray_active = true,
                 crate::tray::TrayMsg::Show => {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -1380,8 +1415,12 @@ impl eframe::App for App {
                 }
             }
         }
-        // Close-to-tray when the setting is on: hide instead of quitting.
+        // Close-to-tray when the setting is on — but only if a tray icon actually
+        // exists, so the window can always be brought back. Without this guard a
+        // platform/session with no tray (tray build failed) would hide the window
+        // with no way to restore it short of killing the process.
         if ctx.input(|i| i.viewport().close_requested())
+            && self.tray_active
             && self
                 .settings
                 .as_ref()
@@ -1425,8 +1464,21 @@ impl eframe::App for App {
 
         // Resolve the effective theme (System follows the OS) and re-apply on change.
         if self.theme_mode == ThemeMode::System {
-            // winit's system_theme is cheap and on-thread; use it when available.
-            if let Some(t) = ctx.system_theme() {
+            if cfg!(target_os = "windows") {
+                // winit's system_theme is unreliable for our borderless window on
+                // Windows (as on Wayland), so read the registry directly via
+                // dark-light. It's a fast, non-blocking call, so poll it on the UI
+                // thread, throttled to ~2s (enough to catch a live light/dark flip).
+                if self.theme_probe.elapsed().as_secs_f32() > 2.0 {
+                    self.theme_probe = std::time::Instant::now();
+                    self.os_dark = match dark_light::detect() {
+                        Ok(dark_light::Mode::Dark) => Some(true),
+                        Ok(dark_light::Mode::Light) => Some(false),
+                        _ => self.os_dark,
+                    };
+                }
+            } else if let Some(t) = ctx.system_theme() {
+                // winit's system_theme is cheap and on-thread; use it when available.
                 self.os_dark = Some(t == egui::Theme::Dark);
             } else {
                 // Otherwise probe the XDG portal — but OFF the UI thread (the DBus
@@ -1464,7 +1516,7 @@ impl eframe::App for App {
 
         // System language follows the OS locale live.
         if self.lang_mode.is_none() {
-            let detected = crate::i18n::detect();
+            let detected = crate::i18n::detect_lang();
             if detected != self.lang {
                 self.lang = detected;
             }
@@ -2646,7 +2698,7 @@ impl App {
         #[cfg(target_os = "windows")]
         {
             let _ = ctx;
-            return 0.0;
+            0.0
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -3653,6 +3705,26 @@ impl App {
                 });
                 ui.add_space(6.0);
                 ui.add(egui::ProgressBar::new(self.progress).desired_height(8.0));
+                // Let a manual download be cancelled (the queue has its own Stop).
+                if matches!(self.active, Some(ActiveDl::Inicio { .. })) {
+                    ui.add_space(8.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::image_and_text(
+                                    crate::icons::img("stop", 13.0, p.err),
+                                    RichText::new(tl(lang, "cola.stop")).color(p.err),
+                                )
+                                .fill(p.err.gamma_multiply(0.14))
+                                .corner_radius(9)
+                                .min_size(egui::vec2(0.0, 32.0)),
+                            )
+                            .clicked()
+                        {
+                            self.inicio_cancel();
+                        }
+                    });
+                }
             }
             Status::Done(path) => {
                 ui.add_space(12.0);
@@ -5175,6 +5247,10 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
+                            // Match the row height to the Save button so the
+                            // "saved" note centers vertically against it instead of
+                            // sitting high (same fix as the advanced-options rows).
+                            ui.set_min_height(32.0);
                             if self.settings_note.is_some() {
                                 ui.label(
                                     RichText::new(format!("✓ {}", tl(lang, "state.saved")))
@@ -5198,7 +5274,7 @@ impl App {
 
         if lang_sel != self.lang_mode {
             self.lang_mode = lang_sel;
-            self.lang = lang_sel.unwrap_or_else(crate::i18n::detect);
+            self.lang = lang_sel.unwrap_or_else(crate::i18n::detect_lang);
             save_prefs(self.theme_mode, self.lang_mode);
         }
         self.active_section = active.into_inner();
@@ -5209,25 +5285,15 @@ impl App {
 
 /// Where the last-seen app version is recorded (for the "what's new" popup).
 fn whatsnew_marker() -> Option<std::path::PathBuf> {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("HOME").ok().map(|h| format!("{h}/.config")))?;
-    Some(
-        std::path::PathBuf::from(base)
-            .join("yoink")
-            .join("last-version"),
-    )
+    config_dir().map(|d| d.join("last-version"))
 }
 
-/// Create or remove the XDG autostart entry for launch-at-startup.
+/// Enable or disable launch-at-startup, per platform.
+#[cfg(target_os = "linux")]
 fn set_autostart(enabled: bool) {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("HOME").ok().map(|h| format!("{h}/.config")));
-    let Some(base) = base else { return };
-    let dir = std::path::PathBuf::from(base).join("autostart");
+    let Some(dir) = config_base().map(|b| b.join("autostart")) else {
+        return;
+    };
     let path = dir.join("yoink.desktop");
     if enabled {
         // The real launchable path, not a bare name: the AppImage ($APPIMAGE), or
@@ -5249,6 +5315,68 @@ fn set_autostart(enabled: bool) {
         let _ = std::fs::remove_file(&path);
     }
 }
+
+/// Windows: add/remove a `Yoink` value under the HKCU `…\CurrentVersion\Run` key,
+/// so the app launches at sign-in. Uses the current executable's path, quoted.
+#[cfg(target_os = "windows")]
+fn set_autostart(enabled: bool) {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let subkey = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+    let name = wide("Yoink");
+    unsafe {
+        let mut hkey: HKEY = std::ptr::null_mut();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            std::ptr::null(),
+            &mut hkey,
+            std::ptr::null_mut(),
+        ) != ERROR_SUCCESS
+        {
+            return;
+        }
+        if enabled {
+            let exe = std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if !exe.is_empty() {
+                let value = wide(&format!("\"{exe}\""));
+                // REG_SZ data is the UTF-16 string including its NUL, measured in bytes.
+                let bytes = value.len() * std::mem::size_of::<u16>();
+                RegSetValueExW(
+                    hkey,
+                    name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    value.as_ptr() as *const u8,
+                    bytes as u32,
+                );
+            }
+        } else {
+            // Missing value → ERROR_FILE_NOT_FOUND; ignore, the end state is the same.
+            RegDeleteValueW(hkey, name.as_ptr());
+        }
+        RegCloseKey(hkey);
+    }
+}
+
+/// Other platforms: no launch-at-startup mechanism wired yet.
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn set_autostart(_enabled: bool) {}
 
 /// Fire a desktop notification for a finished download (off the UI thread, since
 /// the D-Bus call can block briefly).

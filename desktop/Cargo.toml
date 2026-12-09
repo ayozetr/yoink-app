@@ -42,6 +42,10 @@ base64 = "0.23"
 discord-rich-presence = "1.1.0"
 timeago = "0.6.1"
 isolang = "2.4.0"
+# OS-native UI locale (GetUserDefaultLocaleName on Windows, CFLocale on macOS,
+# LANG/LC_* on Linux). The POSIX env vars are usually unset on Windows/macOS, so
+# this is what makes language auto-detection work there.
+sys-locale = "0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tray-icon = "0.26"
@@ -63,7 +67,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_IO",        # OVERLAPPED (param of ReadFile/WriteFile/ConnectNamedPipe)
     "Win32_Security",         # SECURITY_ATTRIBUTES (param of CreateFileW/CreateNamedPipeW)
+    "Win32_System_Registry",  # launch-at-startup via the HKCU Run key (set_autostart)
 ] }
+# System tray on Windows (the Linux tray is GTK-based and lives in the linux deps
+# above). tray-icon is cross-platform; on Windows it needs no GTK, just a Win32
+# message pump, which tray.rs runs on its own thread.
+tray-icon = "0.26"
 
 [build-dependencies]
 # Embeds the app icon into the Windows .exe (see build.rs); harmless elsewhere.

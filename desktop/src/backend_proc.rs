@@ -22,9 +22,13 @@ fn locate() -> PathBuf {
             return p.into();
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let sibling = dir.join("yoink-core");
+    // `yoink-core` on unix, `yoink-core.exe` on Windows — otherwise the sibling
+    // lookup misses the bundled binary and the backend never starts there.
+    let exe = std::env::consts::EXE_SUFFIX;
+    let core = format!("yoink-core{exe}");
+    if let Ok(cur) = std::env::current_exe() {
+        if let Some(dir) = cur.parent() {
+            let sibling = dir.join(&core);
             if sibling.exists() {
                 return sibling;
             }
@@ -39,8 +43,8 @@ fn locate() -> PathBuf {
             #[cfg(debug_assertions)]
             for anc in dir.ancestors() {
                 for sub in [
-                    "backend-rs/target/release/yoink-core",
-                    "backend-rs/target/debug/yoink-core",
+                    format!("backend-rs/target/release/{core}"),
+                    format!("backend-rs/target/debug/{core}"),
                 ] {
                     let cand = anc.join(sub);
                     if cand.exists() {
@@ -50,7 +54,7 @@ fn locate() -> PathBuf {
             }
         }
     }
-    "yoink-core".into()
+    core.into()
 }
 
 /// Owns the spawned backend (if we started one) and stops it on drop. A

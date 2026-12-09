@@ -854,19 +854,10 @@ fn download_args(req: &DownloadRequest, settings: &AppSettings, out_template: &s
         };
         a.push("--audio-quality".into());
         a.push(quality);
-        // Embed the source thumbnail as a fallback cover (converted to JPEG, as
-        // most players can't show YouTube's WebP). Only for container formats
-        // that can actually hold cover art — auto-tagging overwrites it later
-        // with real album art. Mirrors the legacy backend.
-        //
-        // No `--write-thumbnail`: that keeps the .jpg sidecar on disk. With only
-        // `--embed-thumbnail`, yt-dlp fetches the thumbnail to a temp file, embeds
-        // it, and deletes it — so no stray cover image is left in the output dir.
-        if matches!(req.audio_format.as_str(), "mp3" | "m4a" | "flac" | "opus") {
-            a.push("--convert-thumbnails".into());
-            a.push("jpg".into());
-            a.push("--embed-thumbnail".into());
-        }
+        // No cover is embedded at download time: the source thumbnail (a video
+        // frame, not album art) is deliberately NOT used. Cover art is applied
+        // only on purpose afterwards — from the streaming source for a music
+        // import, or from a catalogue match the user picks in the tag panel.
     } else {
         let format = match req.quality.as_deref() {
             Some(q) if q != "best" => {

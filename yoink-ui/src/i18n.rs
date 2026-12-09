@@ -87,52 +87,55 @@ impl Lang {
     }
 }
 
+/// Map an OS locale / BCP-47 code to a [`Lang`] by its primary subtag, e.g.
+/// `"es"`, `"es-ES"`, `"pt-BR"`, `"zh-Hans-CN"`. Returns `None` for an empty
+/// string so a caller can fall through to the next source; any non-empty code
+/// that matches no supported language falls back to English.
+pub fn from_locale(code: &str) -> Option<Lang> {
+    let v = code.to_lowercase();
+    let lang = if v.is_empty() {
+        return None;
+    } else if v.starts_with("es") {
+        Lang::Es
+    } else if v.starts_with("fr") {
+        Lang::Fr
+    } else if v.starts_with("de") {
+        Lang::De
+    } else if v.starts_with("it") {
+        Lang::It
+    } else if v.starts_with("pt") {
+        Lang::Pt
+    } else if v.starts_with("ru") {
+        Lang::Ru
+    } else if v.starts_with("pl") {
+        Lang::Pl
+    } else if v.starts_with("uk") {
+        Lang::Uk
+    } else if v.starts_with("id") {
+        Lang::Id
+    } else if v.starts_with("hi") {
+        Lang::Hi
+    } else if v.starts_with("zh") {
+        Lang::Zh
+    } else if v.starts_with("ja") {
+        Lang::Ja
+    } else if v.starts_with("ko") {
+        Lang::Ko
+    } else {
+        Lang::En
+    };
+    Some(lang)
+}
+
 /// Detect the language from `LANG`/`LC_ALL`/`LC_MESSAGES` (defaults to English).
+/// This only sees the POSIX locale env vars, so on Windows/macOS — where they
+/// are usually unset — the desktop app calls the OS-native locale first (see
+/// `desktop/src/i18n.rs`) and uses this only as a last resort.
 pub fn detect() -> Lang {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(v) = std::env::var(var) {
-            let v = v.to_lowercase();
-            if v.starts_with("es") {
-                return Lang::Es;
-            }
-            if v.starts_with("fr") {
-                return Lang::Fr;
-            }
-            if v.starts_with("de") {
-                return Lang::De;
-            }
-            if v.starts_with("it") {
-                return Lang::It;
-            }
-            if v.starts_with("pt") {
-                return Lang::Pt;
-            }
-            if v.starts_with("ru") {
-                return Lang::Ru;
-            }
-            if v.starts_with("pl") {
-                return Lang::Pl;
-            }
-            if v.starts_with("uk") {
-                return Lang::Uk;
-            }
-            if v.starts_with("id") {
-                return Lang::Id;
-            }
-            if v.starts_with("hi") {
-                return Lang::Hi;
-            }
-            if v.starts_with("zh") {
-                return Lang::Zh;
-            }
-            if v.starts_with("ja") {
-                return Lang::Ja;
-            }
-            if v.starts_with("ko") {
-                return Lang::Ko;
-            }
-            if !v.is_empty() {
-                return Lang::En;
+            if let Some(l) = from_locale(&v) {
+                return l;
             }
         }
     }

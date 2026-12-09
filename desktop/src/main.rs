@@ -113,7 +113,7 @@ fn main() -> eframe::Result {
     // System tray (its clicks come back over this channel). Labels in the OS
     // language the app starts in.
     let (tray_tx, tray_rx) = std::sync::mpsc::channel::<tray::TrayMsg>();
-    let tl = crate::i18n::detect();
+    let tl = crate::i18n::detect_lang();
     tray::spawn(
         tray_tx,
         crate::i18n::tl(tl, "tray.show").to_string(),
