@@ -12,4 +12,4 @@ name = "yoink_ui"
 # Only egui — stays eframe-agnostic so each platform brings its own eframe
 # features (desktop glow/x11, Android native-activity). Keep in lockstep with
 # the egui version the platform binaries use.
-egui = "0.37"
+egui = "0.38"
