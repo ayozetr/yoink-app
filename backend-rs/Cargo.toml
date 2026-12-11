@@ -25,7 +25,7 @@ difflib = "0.4.0"
 unicode-normalization = "0.1.24"
 regex = "1.11.1"
 reqwest = { version = "0.12.12", default-features = false, features = ["rustls-tls", "json"] }
-lofty = "0.25.5"
+lofty = "0.26.0"
 base64 = "0.23.1"
 fs4 = "1.1.0"
 yoink-tag = { path = "../yoink-tag" }
