@@ -3,6 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/ayozetr/yoink-app?label=release&color=7c3aed)](https://github.com/ayozetr/yoink-app/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-7c3aed)
 [![Downloads](https://img.shields.io/github/downloads/ayozetr/yoink-app/total.svg?color=7c3aed)](https://github.com/ayozetr/yoink-app/releases/latest)
+[![AppImageHub](https://img.shields.io/badge/listed%20on-AppImageHub-7c3aed)](https://appimage.github.io/Yoink/)
 ![egui](https://img.shields.io/badge/UI-egui-7c3aed)
 ![Rust](https://img.shields.io/badge/Rust-native-7c3aed?logo=rust&logoColor=white)
 ![Powered by yt-dlp](https://img.shields.io/badge/powered%20by-yt--dlp-7c3aed)
@@ -65,7 +66,8 @@ telemetry, no cloud service.
 ### Desktop
 
 On **Linux**, download the AppImage from the
-[latest release](https://github.com/ayozetr/yoink-app/releases/latest), make it
+[latest release](https://github.com/ayozetr/yoink-app/releases/latest) (also
+listed on [AppImageHub](https://appimage.github.io/Yoink/)), make it
 executable and run it. On **Windows**, download and run the installer (`.exe`)
 from the same release. The application is self-contained (no Python, yt-dlp or
 ffmpeg to install separately) and updates itself in place.
