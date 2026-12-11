@@ -16,7 +16,7 @@ eframe = { version = "0.37", default-features = false, features = ["android-nati
 egui = "0.37"
 # epaint's color glyphs (COLR / CBDT / sbix), so emoji in titles draw from the
 # system's color emoji font instead of as boxes; eframe doesn't turn it on.
-epaint = { version = "0.37", default-features = false, features = ["color_fonts"] }
+epaint = { version = "0.38", default-features = false, features = ["color_fonts"] }
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
 jni = "0.21"
 winit = { version = "0.30", features = ["android-native-activity"] }
