@@ -168,6 +168,11 @@ pub struct DownloadRequest<'a> {
     /// `--download-sections`). `trim_start` defaults to 0 when only an end is set.
     pub trim_start: Option<i32>,
     pub trim_end: Option<i32>,
+    /// Android only: when this audio download finishes, offer (don't force) to
+    /// tag it — the UI shows a dismissible "tag this?" prompt that opens the tag
+    /// panel. Set only for an Inicio "Descargar" audio download, never for one
+    /// added to the queue or shared in; nothing is ever tagged automatically.
+    pub tag_offer: bool,
 }
 
 /// A platform's download engine, as the shared UI sees it.
@@ -385,6 +390,14 @@ pub trait DownloadEngine {
     fn tag_search(&self, _id: &str, _query: &str) {}
     /// Catalogue candidates that finished since the last frame, if any.
     fn take_tag_candidates(&self) -> Option<Vec<TagResult>> {
+        None
+    }
+
+    /// Consume a pending "offer to tag this just-finished audio download"
+    /// signal as `(history id, title, artist)`, pushed by the platform when an
+    /// Inicio audio download completes. The UI shows a dismissible prompt that,
+    /// when tapped, opens the tag panel for that entry. Default: never any.
+    fn take_tag_offer(&self) -> Option<(String, String, String)> {
         None
     }
     /// Apply chosen/edited tags to a history entry's file. `fields` is a

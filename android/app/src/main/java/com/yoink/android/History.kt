@@ -81,11 +81,12 @@ object History {
         audio: Boolean,
         uploader: String,
         thumb: String,
-    ) {
+    ): String {
+        val id = UUID.randomUUID().toString()
         entries.add(
             0,
             Entry(
-                id = UUID.randomUUID().toString(),
+                id = id,
                 title = title,
                 uploader = uploader,
                 url = url,
@@ -99,6 +100,7 @@ object History {
         while (entries.size > MAX) entries.removeAt(entries.size - 1)
         save(ctx)
         push()
+        return id
     }
 
     @Synchronized

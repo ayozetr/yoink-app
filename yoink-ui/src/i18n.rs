@@ -157,6 +157,12 @@ pub fn tl(lang: Lang, key: &str) -> &str {
         }
         ("m.inicio.ready", Es) => "Enlace listo",
         ("m.inicio.ready", En) => "Link ready",
+        ("tag.offer_q", Es) => "¿Quieres etiquetar el audio?",
+        ("tag.offer_q", En) => "Tag the downloaded audio?",
+        ("tag.offer_yes", Es) => "Etiquetar",
+        ("tag.offer_yes", En) => "Tag",
+        ("tag.offer_no", Es) => "Ahora no",
+        ("tag.offer_no", En) => "Not now",
         ("m.cola.empty_sub", Es) => "Añade enlaces desde Inicio para empezar.",
         ("m.cola.empty_sub", En) => "Add links from Home to get started.",
         ("m.set.normalize_help", Es) => "Deja el audio descargado a un volumen uniforme.",

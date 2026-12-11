@@ -218,18 +218,11 @@ object Engine {
     @JvmStatic
     external fun nativeQueue(data: String)
 
-    // Auto-tags a just-downloaded audio file in Rust (shared yoink-tag: catalogue
-    // lookup + cover/tag writing + LRCLIB lyrics). Blocks the calling thread, so
-    // it's invoked from the download worker. Returns the matched "artist - title"
-    // or an empty string when nothing was tagged.
+    // Offer to tag a just-finished Inicio audio download: hands the UI the
+    // entry's "id\u001Ftitle\u001Fartist" so it can show a dismissible prompt
+    // that opens the tag panel. Nothing is tagged automatically.
     @JvmStatic
-    external fun nativeAutotag(
-        path: String,
-        source: String,
-        wantLyrics: Boolean,
-        musicFolders: Boolean,
-        downloadDir: String,
-    ): String
+    external fun nativeTagOffer(data: String)
 
     // Music source for a URL ("spotify"/"deezer"/"apple"/"tidal"/"amazon") or ""
     // when it is not a resolvable music link. Pure/fast (no network) in Rust.
@@ -1479,6 +1472,7 @@ object Engine {
         videoCodec: String,
         trimStart: Int, // seconds; -1 = no bound
         trimEnd: Int, // seconds; -1 = no bound
+        tagOffer: Boolean, // audio from "Descargar" (Inicio): offer to tag on finish
     ) {
         // Everything needed to run this download again (retry, or after a
         // restart), with what its analysis said about the link.
@@ -1502,6 +1496,7 @@ object Engine {
                 .put("sponsorBlock", sponsorBlock)
                 .put("trimStart", trimStart)
                 .put("trimEnd", trimEnd)
+                .put("tagOffer", tagOffer)
                 .put("title", info?.title ?: "")
                 .put("uploader", info?.uploader ?: "")
                 .put("thumb", info?.thumb ?: ""),
@@ -1618,9 +1613,7 @@ object Engine {
         val audioBitrate = spec.optString("audioBitrate")
         val embedSubs = spec.optBoolean("embedSubs")
         val embedChapters = spec.optBoolean("embedChapters")
-        val embedLyrics = spec.optBoolean("embedLyrics")
         val poToken = spec.optBoolean("poToken")
-        val musicFolders = spec.optBoolean("musicFolders")
         val normalizeLufs = spec.optInt("normalizeLufs")
         val sponsorBlock = spec.optBoolean("sponsorBlock")
         val trimStart = spec.optInt("trimStart", -1) // seconds; -1 = no bound
@@ -1706,32 +1699,23 @@ object Engine {
             // Only this download's file is in its temp dir; move it into place.
             val newest = producedFile(tmp, emptySet())?.let { moveIntoDownloads(it, dir) }
             val title = newest?.nameWithoutExtension ?: url
-            var finalFile = newest
+            val finalFile = newest
             if (newest != null && audioOnly && normalizeLufs != 0) {
                 Queue.processing(queued, ":normalize")
                 val ok = normalizeLoudness(newest, audioFormat, audioBitrate, normalizeLufs)
                 Log.i("yoink", "loudnorm $normalizeLufs LUFS: $ok")
             }
-            // Auto-tag a plain audio download from the catalogue. Best-effort.
-            if (newest != null && audioOnly) {
-                try {
-                    Queue.processing(queued, ":tag")
-                    val matched = nativeAutotag(
-                        newest.absolutePath, "auto", embedLyrics, musicFolders, dir.absolutePath,
-                    )
-                    if (matched.isNotEmpty()) {
-                        Log.i("yoink", "autotag: ${matched.substringBefore('\u001f')}")
-                        matched.substringAfter('\u001f', "").takeIf { it.isNotEmpty() }
-                            ?.let { finalFile = File(it) }
-                    }
-                } catch (t: Throwable) {
-                    Log.w("yoink", "autotag failed", t)
-                }
-            }
+            // A plain download is NOT tagged automatically. For an Inicio audio
+            // download ("Descargar") we offer tagging below; a queued one is left
+            // untagged and can be tagged by hand from Historial. (Music imports,
+            // which carry source metadata, still tag in downloadMusicTrack.)
             scanMedia(finalFile)
             Queue.finish(queued, title)
             Notifications.downloadDone(App.appContext, title)
-            History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
+            val entryId = History.add(App.appContext, title, finalFile, url, audioOnly, uploader, thumb)
+            if (finalFile != null && audioOnly && spec.optBoolean("tagOffer")) {
+                nativeTagOffer("$entryId\u001f$title\u001f$uploader")
+            }
         } catch (e: Exception) {
             Log.e("yoink", "download failed", e)
             // A real failure (not a user cancel) is worth a notification.

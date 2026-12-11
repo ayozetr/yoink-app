@@ -44,6 +44,10 @@ static CLIPBOARD_URL: Mutex<Option<String>> = Mutex::new(None);
 /// Catalogue candidates for the manual tag panel, searched off-thread in Rust
 /// (yoink-tag) and consumed once by the UI on its next frame.
 static TAG_CANDIDATES: Mutex<Option<Vec<TagResult>>> = Mutex::new(None);
+/// A pending "offer to tag this just-finished audio download" as
+/// `(history id, title, artist)`, pushed from Kotlin when an Inicio audio
+/// download completes and consumed once by the UI (which shows the prompt).
+static TAG_OFFER: Mutex<Option<(String, String, String)>> = Mutex::new(None);
 /// Whether the first-launch onboarding should run, pushed from Kotlin at startup
 /// and read once by the UI.
 static ONBOARDING: Mutex<Option<bool>> = Mutex::new(None);
@@ -228,6 +232,9 @@ impl DownloadEngine for JniEngine {
     }
     fn take_tag_candidates(&self) -> Option<Vec<TagResult>> {
         TAG_CANDIDATES.lock().ok().and_then(|mut g| g.take())
+    }
+    fn take_tag_offer(&self) -> Option<(String, String, String)> {
+        TAG_OFFER.lock().ok().and_then(|mut g| g.take())
     }
     fn tag_apply(&self, id: &str, fields: &str) {
         // Kotlin resolves the entry's file path, applies the tags (nativeTagWith)
@@ -488,6 +495,35 @@ pub extern "system" fn Java_com_yoink_android_Engine_nativeSharedUrl<'l>(
     // The app may be idle in the foreground (no animation running), so nudge the
     // UI to render a frame and pick the URL up. (On a cold-start share the
     // context isn't set yet; the first frame consumes the URL regardless.)
+    if let Some(ctx) = CTX.get() {
+        ctx.request_repaint();
+    }
+}
+
+/// Called from Kotlin when an Inicio audio download finishes, to offer (not
+/// force) tagging it. Payload is "id\u1Ftitle\u1Fartist" (the entry's history
+/// id so the panel's Apply can resolve the file). The UI shows a dismissible
+/// prompt on its next frame; nothing is tagged unless the user opts in.
+#[no_mangle]
+pub extern "system" fn Java_com_yoink_android_Engine_nativeTagOffer<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    data: JString<'l>,
+) {
+    let text: String = match env.get_string(&data) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let mut parts = text.split('\u{1f}');
+    let id = parts.next().unwrap_or("").to_string();
+    if id.is_empty() {
+        return;
+    }
+    let title = parts.next().unwrap_or("").to_string();
+    let artist = parts.next().unwrap_or("").to_string();
+    if let Ok(mut g) = TAG_OFFER.lock() {
+        *g = Some((id, title, artist));
+    }
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
     }
@@ -934,7 +970,7 @@ fn trigger_download(req: &DownloadRequest) {
     let res = env.call_static_method(
         &class,
         "startDownload",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZIZLjava/lang/String;II)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZZIZLjava/lang/String;IIZ)V",
         &[
             JValue::Object(&url),
             JValue::Bool(req.audio_only as jboolean),
@@ -954,6 +990,8 @@ fn trigger_download(req: &DownloadRequest) {
             // Trim window in seconds; -1 on either end means "no bound".
             JValue::Int(req.trim_start.unwrap_or(-1)),
             JValue::Int(req.trim_end.unwrap_or(-1)),
+            // Offer to tag this download when it finishes (Inicio audio only).
+            JValue::Bool(req.tag_offer as jboolean),
         ],
     );
     if res.is_err() {
@@ -977,134 +1015,6 @@ fn block_on<F: std::future::Future>(fut: F) -> Option<F::Output> {
         .build()
         .ok()
         .map(|rt| rt.block_on(fut))
-}
-
-fn run_autotag(
-    path: &str,
-    source: &str,
-    want_lyrics: bool,
-    music_folders: bool,
-    download_dir: &str,
-) -> String {
-    use yoink_tag::{
-        embed_lyrics, fetch_cover, fetch_lyrics, guess_from_filename, probe_duration,
-        search_catalogue, write_lrc, write_tags, ApplyFields,
-    };
-    block_on(async move {
-        let name = std::path::Path::new(path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("");
-        let (artist, title) = guess_from_filename(name);
-        if title.is_empty() {
-            return String::new();
-        }
-        // The filename is "%(title)s", usually "Artist - Title"; if that yields
-        // no hit, some uploads are "Title - Artist", so try the swap too.
-        let mut cands = search_catalogue(source, &artist, &title).await;
-        if cands.is_empty() {
-            cands = search_catalogue(source, &title, &artist).await;
-        }
-        let Some(best) = cands.into_iter().next() else {
-            return String::new();
-        };
-        // Keep the catalogue's clean artist/title/album for the lyrics query and
-        // the status line before the fields move into ApplyFields.
-        let (ct, ca, calbum) = (best.title.clone(), best.artist.clone(), best.album.clone());
-        let cover = match &best.cover_url {
-            Some(u) => fetch_cover(u).await,
-            None => None,
-        };
-        let fields = ApplyFields {
-            path: path.to_string(),
-            title: Some(best.title),
-            artist: Some(best.artist),
-            album: best.album,
-            year: best.year,
-            genre: best.genre,
-            track_number: best.track_number.map(|n| n.max(0) as u32),
-            isrc: None,
-            cover,
-        };
-        if write_tags(&fields).is_err() {
-            return String::new();
-        }
-        if want_lyrics {
-            let dur = probe_duration(path);
-            let r = fetch_lyrics(&ct, &ca, calbum.as_deref(), dur).await;
-            if let Some(plain) = &r.plain {
-                let _ = embed_lyrics(path, plain);
-            }
-            if let Some(synced) = &r.synced {
-                let _ = write_lrc(path, synced);
-            }
-        }
-        // Relocate the tagged file (+ its .lrc) into <dir>/<Artist>/<Album>/.
-        let mut final_path = path.to_string();
-        if music_folders && !ca.is_empty() && !download_dir.is_empty() {
-            final_path = yoink_tag::library::organize_into_library(
-                std::path::Path::new(path),
-                &ca,
-                calbum.as_deref().unwrap_or(""),
-                &ct,
-                std::path::Path::new(download_dir),
-            )
-            .to_string_lossy()
-            .into_owned();
-        }
-        let label = if ca.is_empty() {
-            ct
-        } else {
-            format!("{ca} - {ct}")
-        };
-        // Where the file is now, for the history (it may have moved).
-        format!("{label}\u{1f}{final_path}")
-    })
-    .unwrap_or_default()
-}
-
-/// Called from Kotlin's download thread after an audio file lands, to tag it
-/// (blocking; see `run_autotag`). Returns `artist - title` U+001F the file's
-/// path now (it may have moved into a music folder) on a match, or "".
-#[no_mangle]
-pub extern "system" fn Java_com_yoink_android_Engine_nativeAutotag<'l>(
-    mut env: JNIEnv<'l>,
-    _class: JClass<'l>,
-    path: JString<'l>,
-    source: JString<'l>,
-    want_lyrics: jboolean,
-    music_folders: jboolean,
-    download_dir: JString<'l>,
-) -> jni::sys::jstring {
-    let path: String = env.get_string(&path).map(Into::into).unwrap_or_default();
-    let source: String = env.get_string(&source).map(Into::into).unwrap_or_default();
-    let download_dir: String = env
-        .get_string(&download_dir)
-        .map(Into::into)
-        .unwrap_or_default();
-    if path.is_empty() {
-        // Return an empty string, not null — the Kotlin decl is non-null.
-        return env
-            .new_string("")
-            .map(JString::into_raw)
-            .unwrap_or(std::ptr::null_mut());
-    }
-    let source = if source.is_empty() {
-        "auto".to_string()
-    } else {
-        source
-    };
-    let status = run_autotag(
-        &path,
-        &source,
-        want_lyrics != 0,
-        music_folders != 0,
-        &download_dir,
-    );
-    match env.new_string(status) {
-        Ok(s) => s.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
 }
 
 // --- music import (resolve a Spotify/Deezer/… link, match a YouTube source,

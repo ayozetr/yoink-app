@@ -188,6 +188,10 @@ pub struct YoinkApp {
     hist_clear_armed_at: Option<f64>,
     /// The manual tag panel for a history audio entry, when open (Android).
     tag_panel: Option<TagPanel>,
+    /// A pending "¿Etiquetar el audio?" offer (Android), as `(history id, title,
+    /// artist)`, shown as a dismissible banner after an Inicio audio download
+    /// finishes; tapping it opens the tag panel for that entry.
+    tag_offer: Option<(String, String, String)>,
     /// The first-launch onboarding (Android): the current step (0..=4) while it
     /// runs, else None. `onboard_checked` makes the startup pull happen once;
     /// `onboard_notif_chosen` gates leaving the notifications step.
@@ -310,6 +314,7 @@ impl Default for YoinkApp {
             hist_open: None,
             hist_clear_armed_at: None,
             tag_panel: None,
+            tag_offer: None,
             onboarding: None,
             onboard_checked: false,
             onboard_notif_chosen: false,
@@ -500,6 +505,14 @@ impl YoinkApp {
             if let Some(p) = self.tag_panel.as_mut() {
                 p.candidates = cands;
                 p.searched = true;
+            }
+        }
+        // A just-finished Inicio audio download offers to be tagged. We never tag
+        // automatically; the user taps the banner to open the panel, or dismisses
+        // it. A newer offer replaces an older unanswered one.
+        if let Some(offer) = engine.take_tag_offer() {
+            if self.tag_panel.is_none() {
+                self.tag_offer = Some(offer);
             }
         }
         // First-launch onboarding: pulled once, then it drives its own steps.
@@ -847,6 +860,7 @@ impl YoinkApp {
                         } else if self.tag_panel.is_some() {
                             self.tag_view(ui, engine);
                         } else {
+                            self.tag_offer_banner(ui, engine);
                             match self.tab {
                                 Tab::Inicio => self.inicio(ui, engine),
                                 Tab::Cola => self.cola(ui, engine),
@@ -1303,7 +1317,11 @@ impl YoinkApp {
         // Download goes to Cola to watch it; Add to queue stays here with an
         // empty bar, ready for the next link.
         if download || enqueue {
-            let req = self.download_request();
+            let mut req = self.download_request();
+            // Only a "Descargar" (Inicio) audio download offers to tag when it
+            // finishes; "Añadir a la cola" and video never do, and nothing is
+            // ever tagged automatically.
+            req.tag_offer = download && req.audio_only;
             engine.start_download(&req);
             // A trim window is specific to this video, not a sticky default like
             // quality/codec, so clear it once the download is on its way.
@@ -1340,6 +1358,8 @@ impl YoinkApp {
             sponsorblock: self.sponsorblock,
             trim_start,
             trim_end,
+            // Set by the caller for the "Descargar" (Inicio) button only.
+            tag_offer: false,
         }
     }
 
@@ -2338,29 +2358,86 @@ impl YoinkApp {
             self.hist_open = None;
         }
         if let Some((id, title, artist)) = open_tag {
-            // Prefill the manual search with "Artist - Title" when we know the
-            // artist, else just the title; the catalogue lookup starts at once.
-            let query = if artist.is_empty() {
-                title.clone()
-            } else {
-                format!("{artist} - {title}")
-            };
-            engine.tag_search(&id, &query);
-            self.tag_panel = Some(TagPanel {
-                id,
-                title,
-                query,
-                searched: false,
-                candidates: Vec::new(),
-                selected: None,
-                f_title: String::new(),
-                f_artist: String::new(),
-                f_album: String::new(),
-                f_year: String::new(),
-                cover_url: String::new(),
-            });
+            self.open_tag_panel(engine, id, title, artist);
             self.hist_open = None;
         }
+    }
+
+    /// Open the interactive tag panel for an audio entry, prefilling the search
+    /// with "Artist - Title" (just the title when the artist is unknown) and
+    /// kicking off the catalogue lookup at once. Shared by the Historial re-tag
+    /// action and the post-download "¿Etiquetar?" offer.
+    fn open_tag_panel(
+        &mut self,
+        engine: &dyn DownloadEngine,
+        id: String,
+        title: String,
+        artist: String,
+    ) {
+        let query = if artist.is_empty() {
+            title.clone()
+        } else {
+            format!("{artist} - {title}")
+        };
+        engine.tag_search(&id, &query);
+        self.tag_panel = Some(TagPanel {
+            id,
+            title,
+            query,
+            searched: false,
+            candidates: Vec::new(),
+            selected: None,
+            f_title: String::new(),
+            f_artist: String::new(),
+            f_album: String::new(),
+            f_year: String::new(),
+            cover_url: String::new(),
+        });
+    }
+
+    /// The dismissible "¿Etiquetar el audio?" prompt shown at the top of the
+    /// content after an Inicio audio download finishes (Android). "Etiquetar"
+    /// opens the tag panel for that entry; "Ahora no" dismisses it. Nothing is
+    /// ever tagged unless the user opts in here.
+    fn tag_offer_banner(&mut self, ui: &mut egui::Ui, engine: &dyn DownloadEngine) {
+        let Some((id, title, artist)) = self.tag_offer.clone() else {
+            return;
+        };
+        let pal = crate::theme::palette(self.dark);
+        egui::Frame::new()
+            .fill(pal.accent.gamma_multiply(0.16))
+            .corner_radius(egui::CornerRadius::same(12))
+            .inner_margin(egui::Margin::symmetric(14, 12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.add(crate::icons::img("tag", 18.0, pal.accent));
+                    ui.label(RichText::new(tl(self.lang, "tag.offer_q")).color(pal.fg).strong());
+                });
+                if !title.is_empty() {
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(&title).color(pal.fg_dim));
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    let tag = ui.add(
+                        egui::Button::new(
+                            RichText::new(tl(self.lang, "tag.offer_yes")).color(pal.accent_fg),
+                        )
+                        .fill(pal.accent)
+                        .corner_radius(egui::CornerRadius::same(8)),
+                    );
+                    let dismiss =
+                        ui.add(egui::Button::new(RichText::new(tl(self.lang, "tag.offer_no"))));
+                    if tag.clicked() {
+                        self.tag_offer = None;
+                        self.open_tag_panel(engine, id, title, artist);
+                    } else if dismiss.clicked() {
+                        self.tag_offer = None;
+                    }
+                });
+            });
+        ui.add_space(12.0);
     }
 
     // ---- Manual tag panel (Android) ---------------------------------------
@@ -2752,7 +2829,7 @@ impl YoinkApp {
                         1 => {
                             ui.add_space(20.0);
                             onboard_perk(ui, &pal, "sliders", t("Recorta y elige códec", "Trim and pick a codec"), "MP4/MP3, 4K, H.264…");
-                            onboard_perk(ui, &pal, "tag", t("Portada, artista y letras", "Cover, artist and lyrics"), t("La música se etiqueta sola.", "Music is tagged automatically."));
+                            onboard_perk(ui, &pal, "tag", t("Portada, artista y letras", "Cover, artist and lyrics"), t("Te ofrece etiquetar el audio.", "Offers to tag your audio."));
                             onboard_perk(ui, &pal, "queue", t("Cola e historial", "Queue and history"), t("Descarga en lote y revisa luego.", "Batch-download and review later."));
                             onboard_perk(ui, &pal, "plus", t("Y muchos más…", "And many more…"), t("SponsorBlock, listas, portapapeles…", "SponsorBlock, playlists, clipboard…"));
                         }
