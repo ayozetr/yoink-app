@@ -1,0 +1,1 @@
+Las descargas de audio ya no se etiquetan en silencio. Al bajar audio desde Inicio, Yoink te ofrece etiquetarlo: toca para abrir el panel y elegir portada y artista del catálogo, o descártalo. Las descargas de la cola quedan sin etiquetar y puedes etiquetarlas luego desde Historial; los imports de música siguen etiquetándose desde la fuente. yt-dlp al día.

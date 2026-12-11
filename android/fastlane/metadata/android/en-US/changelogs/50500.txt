@@ -1,0 +1,1 @@
+Audio downloads are no longer tagged silently. After an audio download from Home, Yoink offers to tag it — tap to open the tag panel and pick a cover and artist from the catalogue, or dismiss it. Queued downloads stay untagged and can be tagged later from History; music imports still tag from the source. yt-dlp kept up to date.
