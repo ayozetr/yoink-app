@@ -16,7 +16,7 @@ path = "src/main.rs"
 # "Flat Minimal" theme lives in one place instead of being copied per platform.
 yoink-ui = { path = "../yoink-ui" }
 eframe = "0.37.0"
-egui = "0.37.0"
+egui = "0.38.0"
 # epaint's color glyphs (COLR / CBDT / sbix), so emoji in titles draw from the
 # system's color emoji font instead of as boxes; eframe doesn't turn it on.
 epaint = { version = "0.37.0", default-features = false, features = ["color_fonts"] }
