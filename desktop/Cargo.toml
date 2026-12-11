@@ -19,7 +19,7 @@ eframe = "0.37.0"
 egui = "0.37.0"
 # epaint's color glyphs (COLR / CBDT / sbix), so emoji in titles draw from the
 # system's color emoji font instead of as boxes; eframe doesn't turn it on.
-epaint = { version = "0.37.0", default-features = false, features = ["color_fonts"] }
+epaint = { version = "0.38.0", default-features = false, features = ["color_fonts"] }
 egui_extras = { version = "0.37.0", features = ["all_loaders"] }
 # Read the clipboard for the paste button (egui only writes it); already pulled in
 # transitively by eframe, so this adds no new dependency.
