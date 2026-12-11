@@ -10,10 +10,7 @@
 /// What the tray asks the UI to do.
 // The tray exists only on Linux and Windows; elsewhere `spawn` is a no-op and
 // these variants are never constructed.
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "windows")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
 pub enum TrayMsg {
     /// The tray icon was created successfully — hiding-to-tray is now safe.
     Ready,

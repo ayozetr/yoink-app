@@ -45,7 +45,9 @@ enum ActiveDl {
     /// A manual download from the Inicio tab. `audio` records what was requested
     /// at the time, so the interactive tag panel opens only for an audio file
     /// (reading the live `kind` would misfire if the toggle changed mid-download).
-    Inicio { audio: bool },
+    Inicio {
+        audio: bool,
+    },
     Queue(u64),
 }
 
@@ -908,18 +910,15 @@ impl App {
             QSource::Url(url) => {
                 let kind = it.kind.clone();
                 let is_audio = kind == "audio";
-                self.backend.send(Cmd::Download(
-                    Box::new(DownloadReq {
-                        url: url.clone(),
-                        quality: (!is_audio).then(|| it.quality.clone()),
-                        kind,
-                        container: it.container.clone(),
-                        audio_format: it.audio.clone(),
-                        audio_bitrate: (is_audio && it.bitrate != "best")
-                            .then(|| it.bitrate.clone()),
-                        ..Default::default()
-                    }),
-                ));
+                self.backend.send(Cmd::Download(Box::new(DownloadReq {
+                    url: url.clone(),
+                    quality: (!is_audio).then(|| it.quality.clone()),
+                    kind,
+                    container: it.container.clone(),
+                    audio_format: it.audio.clone(),
+                    audio_bitrate: (is_audio && it.bitrate != "best").then(|| it.bitrate.clone()),
+                    ..Default::default()
+                })));
             }
             QSource::Music(track) => {
                 self.backend.send(Cmd::ImportTrack(track.clone()));
@@ -1050,31 +1049,29 @@ impl App {
         self.eta = None;
         self.status = Status::Downloading;
         let is_vr = video && matches!(&self.preview, Preview::Video(v) if v.is_vr);
-        self.backend.send(Cmd::Download(
-            Box::new(DownloadReq {
-                url: self.url.trim().to_string(),
-                kind: self.kind.clone(),
-                quality: video.then(|| self.quality.clone()),
-                container: self.container.clone(),
-                audio_format: self.audio_format.clone(),
-                video_codec: (video && self.codec != "any").then(|| self.codec.clone()),
-                audio_bitrate: (!video && self.bitrate != "best").then(|| self.bitrate.clone()),
-                embed_subs: video && self.embed_subs,
-                subtitle_lang: (video && self.embed_subs && !self.subtitle_lang.is_empty())
-                    .then(|| self.subtitle_lang.clone()),
-                embed_chapters: video && self.embed_chapters,
-                trim_start: parse_timecode(&self.trim_start),
-                trim_end: parse_timecode(&self.trim_end),
-                is_vr,
-                vr_layout: is_vr.then(|| self.vr_layout.clone()),
-                auto_vr: false,
-                // Size estimate for the backend's free-disk pre-check (best-effort).
-                estimated_size: match &self.preview {
-                    Preview::Video(v) => v.estimated_size(&self.kind, &self.quality),
-                    _ => None,
-                },
-            }),
-        ));
+        self.backend.send(Cmd::Download(Box::new(DownloadReq {
+            url: self.url.trim().to_string(),
+            kind: self.kind.clone(),
+            quality: video.then(|| self.quality.clone()),
+            container: self.container.clone(),
+            audio_format: self.audio_format.clone(),
+            video_codec: (video && self.codec != "any").then(|| self.codec.clone()),
+            audio_bitrate: (!video && self.bitrate != "best").then(|| self.bitrate.clone()),
+            embed_subs: video && self.embed_subs,
+            subtitle_lang: (video && self.embed_subs && !self.subtitle_lang.is_empty())
+                .then(|| self.subtitle_lang.clone()),
+            embed_chapters: video && self.embed_chapters,
+            trim_start: parse_timecode(&self.trim_start),
+            trim_end: parse_timecode(&self.trim_end),
+            is_vr,
+            vr_layout: is_vr.then(|| self.vr_layout.clone()),
+            auto_vr: false,
+            // Size estimate for the backend's free-disk pre-check (best-effort).
+            estimated_size: match &self.preview {
+                Preview::Video(v) => v.estimated_size(&self.kind, &self.quality),
+                _ => None,
+            },
+        })));
     }
 }
 

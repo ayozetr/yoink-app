@@ -2412,7 +2412,11 @@ impl YoinkApp {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.add(crate::icons::img("tag", 18.0, pal.accent));
-                    ui.label(RichText::new(tl(self.lang, "tag.offer_q")).color(pal.fg).strong());
+                    ui.label(
+                        RichText::new(tl(self.lang, "tag.offer_q"))
+                            .color(pal.fg)
+                            .strong(),
+                    );
                 });
                 if !title.is_empty() {
                     ui.add_space(2.0);
@@ -2427,8 +2431,10 @@ impl YoinkApp {
                         .fill(pal.accent)
                         .corner_radius(egui::CornerRadius::same(8)),
                     );
-                    let dismiss =
-                        ui.add(egui::Button::new(RichText::new(tl(self.lang, "tag.offer_no"))));
+                    let dismiss = ui.add(egui::Button::new(RichText::new(tl(
+                        self.lang,
+                        "tag.offer_no",
+                    ))));
                     if tag.clicked() {
                         self.tag_offer = None;
                         self.open_tag_panel(engine, id, title, artist);

@@ -110,7 +110,6 @@ pub enum Cmd {
     },
 }
 
-
 /// One catalogue match for the tag panel (from identify/search).
 #[derive(Clone, Default, Deserialize)]
 pub struct TagCandidate {
