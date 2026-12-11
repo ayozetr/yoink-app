@@ -96,7 +96,7 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:aria2c:0.18.1")
     // Periodic background check for a new release (posts the update notification
     // even when the app isn't open). See UpdateCheckWorker.
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 }
 
 // Build the Rust egui/JNI crate with the NDK clang linker and drop the .so into
