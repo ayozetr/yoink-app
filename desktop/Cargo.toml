@@ -15,7 +15,7 @@ path = "src/main.rs"
 # Shared design system / UI pieces (same crate the Android app uses), so the
 # "Flat Minimal" theme lives in one place instead of being copied per platform.
 yoink-ui = { path = "../yoink-ui" }
-eframe = "0.37.0"
+eframe = "0.38.0"
 egui = "0.37.0"
 # epaint's color glyphs (COLR / CBDT / sbix), so emoji in titles draw from the
 # system's color emoji font instead of as boxes; eframe doesn't turn it on.
