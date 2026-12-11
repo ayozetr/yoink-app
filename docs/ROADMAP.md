@@ -3,7 +3,7 @@
 Yoink is a local, high-fidelity media downloader built on yt-dlp with a bundled
 ffmpeg. This document records what each release delivered and what is planned.
 
-The latest published release is **5.3.0**. Releases 1.x–4.4.0 are the original
+The latest published release is **5.4.0**. Releases 1.x–4.4.0 are the original
 React + Tauri / Python app; **5.0.0 onward** are the native-Rust rewrite (an egui
 desktop over a Rust `yoink-core` backend), and **5.2.0** adds a native **Android**
 app.
@@ -14,25 +14,31 @@ the summary.
 
 ## Unreleased
 
-Changes on `main` not yet in a tagged release (staged for **5.4.0**):
+Changes on `main` not yet in a tagged release (staged for **5.5.0**):
 
-- **Background update alerts (Android)** — Yoink checks for a new version in the
-  background, so the notice arrives even when the app is closed, not only on next
-  launch. A new onboarding step and a Settings toggle let Yoink skip battery
-  optimization so that background work survives aggressive power management.
-- **Clearer self-update (Android)** — tapping "Update" shows live download
-  progress, and the update card can be dismissed.
-- **Latest yt-dlp** — the bundled standalone yt-dlp is pinned to 2026.12.06
-  (desktop/AppImage/Windows and the Flatpak); Android already auto-updates it.
-- **Desktop polish** — the advanced-options labels line up vertically with their
-  controls.
-- The Flathub Flatpak builds green on CI and its manifest targets `v5.4.0`,
-  staged ahead of the first submission (see Planned).
+- **Windows parity (desktop)** — Windows now matches Linux: the UI language is
+  detected from the OS locale, the System theme follows the OS light/dark setting,
+  preferences and presets persist under `%APPDATA%`, there's a real Windows tray
+  icon and launch-at-startup, and the bundled `yoink-core.exe` is located
+  correctly on launch.
+- **Opt-in audio tagging (desktop + Android)** — a plain audio download is no
+  longer tagged silently. Audio from Inicio (Home) offers to tag it through the
+  interactive panel — on Android a dismissible "tag this?" prompt opens the tag
+  panel — while queued downloads stay untagged (retag from Historial) and
+  streaming imports still tag from the source metadata.
+- **Desktop polish** — an in-progress Inicio download can be cancelled with a Stop
+  button, and the "Saved" confirmation lines up with the Save button in Settings.
 
 ## Released
 
 ### 5.x — the native rewrite
 
+- **5.4.0** (2026-12-06) — Background update alerts on Android: Yoink checks for a
+  new version even when the app is closed, with an onboarding step and a Settings
+  toggle to skip battery optimization so background work (and long downloads)
+  survive aggressive power management. A clearer self-update (live download
+  progress, dismissible card) and the bundled yt-dlp pinned to 2026.12.06. Desktop
+  advanced-options labels aligned with their controls.
 - **5.3.0** (2026-12-05) — Quality picker lists the content's real resolutions
   (desktop + Android); desktop smoothing (paste-to-analyze, compact update toast,
   reliable relaunch after self-update); a security + robustness pass (argument-
@@ -150,14 +156,6 @@ Not committed to a release; picked up as capacity allows.
   and a download archive.
 - **macOS build** — `yoink-core` and the ffmpeg build port cleanly; needs a Mac to
   build, sign and notarize. Would unblock re-adding Safari to the cookie sources.
-- **Flathub (Linux)** — a Flatpak of the desktop app for the Linux software
-  centres (GNOME Software / KDE Discover). The manifest in `packaging/flatpak/`
-  builds green on CI (bundles yt-dlp + the `ffmpeg-full` runtime extension, the
-  in-app updater goes inert under Flatpak, sandboxed to the downloads folder and
-  tray) and targets `v5.4.0`. v1 ships on the freedesktop runtime **without** the
-  PO-token minter (it needs webkit2gtk → a GNOME runtime or webkit baseapp,
-  deferred). Remaining: the one-time submission PR to `flathub/flathub` (needs the
-  owner's GitHub account + ownership verification), after v5.4.0 ships.
 - **Wider Android reach** — catalog inclusion looks unlikely: IzzyOnDroid declined
   (the ~65 MB bundled yt-dlp/Python/ffmpeg runtime is over their per-app size
   limit, plus their LLM-assistance policy), and the official F-Droid repo is harder
@@ -180,3 +178,6 @@ Decisions kept here so they are not re-proposed.
 - **Local media conversion / editing** — transcoding, remuxing, clipping to
   GIF/WebP or grabbing a frame from a local file is out of scope. Yoink downloads
   audio and video; it is not a converter, editor or frame grabber.
+- **Flathub (Linux)** — the Flatpak submission was declined, so the `packaging/
+  flatpak/` manifest and its CI were dropped. Linux distribution stays the
+  self-updating AppImage from GitHub releases.
